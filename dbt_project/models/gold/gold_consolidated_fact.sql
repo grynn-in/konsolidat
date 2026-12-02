@@ -23,12 +23,28 @@
                          account and period summed (post-FX,
                          post-elimination, signed), as in the view this
                          model replaces
-     period_end_amount   the BALANCE at period end: the running sum of
-                         consolidated_amount over (fiscal_year, fiscal_period)
-                         from the account's first movement, up to and
-                         including this row
+     period_end_amount   the BALANCE at period end. A balance-sheet account:
+                         the running sum of consolidated_amount over
+                         (fiscal_year, fiscal_period) from the account's first
+                         movement, up to and including this row. A P&L account
+                         (below): ytd_amount
      ytd_amount          the same running sum restarted each fiscal_year
                          (an Opening period 0 is part of its year)
+
+   P&L balances (konsol#607 review fix, 2 Dec 2026, decided under the standing
+   rule and recorded on konsol#607): a P&L account's period_end_amount IS its
+   ytd_amount. P&L = silver_main_accounts.is_pnl = 1, or a code in
+   journal_pnl_pseudo_accounts() (EQ_INCOME), as the journal close reads it. Why:
+   silver_tb_movements synthesizes a year-end close only for 'Period-end
+   balance' entity-years. On a 'Period movement' or 'Year-to-date movement' site
+   nothing reverses a year's P&L in its Closing period unless the source ERP
+   posts the close itself, so a running sum from inception would carry every
+   past year's result in the P&L accounts. Where the close IS posted (synthesized
+   or by the ERP), the year's P&L nets to 0 at the Closing period and the two
+   readings agree. Retained earnings is a balance-sheet account and keeps the
+   running sum, so on a site whose years are not closed it lacks those years'
+   results: assert_consolidated_pnl_year_closed (warn) names each such
+   (group, fiscal year).
 
    The decision (konsol#607): a balance is read from the warehouse, not summed
    by the reader. So the model is DENSE: a row for every period of the
@@ -133,6 +149,37 @@ dense as (
         from spine
     )
     group by data_area_id, fiscal_year, fiscal_period, main_account
+),
+
+{# konsol#607 review fix (2 Dec 2026): a P&L account's balance is its year to date.
+   The chart's P&L accounts (silver_main_accounts.is_pnl = 1, the flag the journal
+   close and silver_tb_movements read) and the P&L pseudo-accounts outside the
+   chart (journal_pnl_pseudo_accounts(): EQ_INCOME). IN (subquery), never a LEFT
+   JOIN: join_use_nulls=0. #}
+pnl_accounts as (
+    select main_account_id as main_account
+    from {{ ref('silver_main_accounts') }}
+    where is_pnl = 1
+),
+
+balances as (
+    select
+        data_area_id,
+        fiscal_year,
+        fiscal_period,
+        main_account,
+        consolidated_amount,
+        sum(consolidated_amount) over (
+            partition by data_area_id, main_account
+            order by fiscal_year, fiscal_period
+            rows between unbounded preceding and current row
+        ) as running_amount,
+        sum(consolidated_amount) over (
+            partition by data_area_id, main_account, fiscal_year
+            order by fiscal_year, fiscal_period
+            rows between unbounded preceding and current row
+        ) as ytd_amount
+    from dense
 )
 
 select
@@ -141,14 +188,11 @@ select
     fiscal_period,
     main_account,
     consolidated_amount,
-    sum(consolidated_amount) over (
-        partition by data_area_id, main_account
-        order by fiscal_year, fiscal_period
-        rows between unbounded preceding and current row
+    if(
+        main_account in (select main_account from pnl_accounts)
+            or main_account in ({{ "'" ~ journal_pnl_pseudo_accounts() | join("','") ~ "'" }}),
+        ytd_amount,
+        running_amount
     ) as period_end_amount,
-    sum(consolidated_amount) over (
-        partition by data_area_id, main_account, fiscal_year
-        order by fiscal_year, fiscal_period
-        rows between unbounded preceding and current row
-    ) as ytd_amount
-from dense
+    ytd_amount
+from balances

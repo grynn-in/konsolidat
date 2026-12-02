@@ -570,6 +570,9 @@ models:
       group's last period has no row (konsol#632).
       assert_consolidated_fact_grain_unique proves the grain and
       assert_consolidated_fact_balances_hand_table proves the arithmetic.
+      assert_consolidated_pnl_year_closed (warn) names each completed group
+      year whose movement-basis members' P&L was not closed into retained
+      earnings.
     columns:
       - name: data_area_id
         description: "The consolidation group, in the entity slot the epm_batch query builder expects"
@@ -582,7 +585,7 @@ models:
       - name: consolidated_amount
         description: "The period's movement: every gold_fully_consolidated_tb row of the group, account and period summed (post-FX, post-elimination, signed). Filler rows carry 0"
       - name: period_end_amount
-        description: "The balance at period end: running sum of consolidated_amount over (fiscal_year, fiscal_period) from the account's first movement, up to and including this row"
+        description: "The balance at period end. A balance-sheet account: the running sum of consolidated_amount over (fiscal_year, fiscal_period) from the account's first movement, up to and including this row. A P&L account (silver_main_accounts.is_pnl = 1, or EQ_INCOME): ytd_amount, because a 'Period movement' or 'Year-to-date movement' site gets no synthesized year-end close (konsol#607 review fix, 2 Dec 2026). Retained earnings then lacks any year the source ERP did not close; assert_consolidated_pnl_year_closed (warn) names it"
       - name: ytd_amount
         description: "The same running sum restarted each fiscal_year, Opening (period 0) included"
 
