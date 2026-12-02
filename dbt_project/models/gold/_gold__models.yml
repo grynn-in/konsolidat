@@ -559,6 +559,33 @@ models:
       - name: net_amount
         description: "debit_amount - credit_amount"
 
+  - name: gold_consolidated_fact
+    description: >
+      K.EPM-queryable GROUP-level consolidated trial balance with balances
+      (konsol#607). One row per (data_area_id = the consolidation group,
+      fiscal_year, fiscal_period, main_account), dense: every period of the
+      declared calendar plus every period with a movement, from the account's
+      first movement to the group's last period that has any row. Filler rows
+      carry a movement of 0 and the balance carried forward. A period after the
+      group's last period has no row (konsol#632).
+      assert_consolidated_fact_grain_unique proves the grain and
+      assert_consolidated_fact_balances_hand_table proves the arithmetic.
+    columns:
+      - name: data_area_id
+        description: "The consolidation group, in the entity slot the epm_batch query builder expects"
+      - name: fiscal_year
+        description: "Fiscal year"
+      - name: fiscal_period
+        description: "Fiscal period; 0 is Opening, 13 and above are closing periods"
+      - name: main_account
+        description: "The real GL account"
+      - name: consolidated_amount
+        description: "The period's movement: every gold_fully_consolidated_tb row of the group, account and period summed (post-FX, post-elimination, signed). Filler rows carry 0"
+      - name: period_end_amount
+        description: "The balance at period end: running sum of consolidated_amount over (fiscal_year, fiscal_period) from the account's first movement, up to and including this row"
+      - name: ytd_amount
+        description: "The same running sum restarted each fiscal_year, Opening (period 0) included"
+
   - name: gold_fully_consolidated_tb
     description: >
       Unified consolidated TB: entity balances + IC elims + CTA + topside + equity
