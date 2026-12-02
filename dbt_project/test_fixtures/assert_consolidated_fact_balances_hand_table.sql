@@ -9,6 +9,8 @@
 --   ZZG1 ZZ1000: 2025 P0 +500; P1 ZZE1 +6 and ZZE2 +4; 2026 P3 +7.   ZZG1 ZZ1900: 2025 P1 +800.
 --   ZZG1 ZZ4000: 2025 P1 -100; P2 entity -50 and ic_elimination +20; P13 +130; 2026 P1 -40.
 --   ZZG2 ZZ4000: 2025 P1 -60, P3 +5.   ZZG2 ZZ1000: 2025 P1 +300.
+-- The chart (konsol#607 review fix, 2 Dec 2026): ZZ4000 is P&L, so its period_end_amount is its ytd_amount; ZZ1000
+-- and ZZ1900 are balance sheet and run from inception. Every ZZ4000 row already read period_end = ytd here.
 INSERT INTO epm_staging.fiscal_periods
   (fiscal_year, fiscal_period, period_code, period_label, period_type, start_date, end_date, quarter, status)
 VALUES
@@ -36,3 +38,9 @@ VALUES
   ('ZZG2', 'ZZE1', 2025, 1, 'ZZ4000', 'ZZ revenue', 'USD', -60, 'entity', ''),
   ('ZZG2', 'ZZE1', 2025, 3, 'ZZ4000', 'ZZ revenue', 'USD', 5, 'entity', ''),
   ('ZZG2', 'ZZE1', 2025, 1, 'ZZ1000', 'ZZ cash', 'USD', 300, 'entity', '');
+INSERT INTO epm_silver.silver_main_accounts
+  (main_account_id, account_name, account_type, account_type_name, is_pnl, is_balance_sheet, is_equity, fx_method, is_posting, is_retained_earnings, uses_historical_rate)
+VALUES
+  ('ZZ1000', 'ZZ cash', 'Asset', 'Asset', 0, 1, 0, 'closing', 1, 0, 0),
+  ('ZZ1900', 'ZZ goodwill', 'Asset', 'Asset', 0, 1, 0, 'closing', 1, 0, 0),
+  ('ZZ4000', 'ZZ revenue', 'Revenue', 'Revenue', 1, 0, 0, 'average', 1, 0, 0);
