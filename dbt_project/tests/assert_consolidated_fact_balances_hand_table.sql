@@ -51,8 +51,10 @@
 -- row that differs: net +1 expected and missing, -1 produced and not expected.
 -- Red before the model change: gold_consolidated_fact has no period_end_amount column, so this test errors.
 -- Vacuous where the fixture's groups are absent (every real site, and the full CI build): no expected row is
--- built and only ZZ rows are read. Not a `fixture_only_tests` test: that var is ON in ci_full_build.py's full
--- builds (see assert_latest_estimate_hand_table).
+-- built and only the fixture's two groups (ZZG1, ZZG2) are read. Other fixtures and the full builds load ZZ
+-- groups of their own, which a 'ZZ%' read flagged as produced and not expected (KA2's first CI run).
+-- Not a `fixture_only_tests` test: that var is ON in ci_full_build.py's full builds
+-- (see assert_latest_estimate_hand_table).
 {{ config(severity='error') }}
 
 with expected as (
@@ -111,7 +113,7 @@ produced as (
         toFloat64(ytd_amount) as k_ytd,
         -1 as sign
     from {{ ref('gold_consolidated_fact') }}
-    where data_area_id like 'ZZ%'
+    where data_area_id in ('ZZG1', 'ZZG2')
 )
 
 select k_group, k_year, k_period, k_account, k_movement, k_period_end, k_ytd, sum(sign) as net
