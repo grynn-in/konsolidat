@@ -13,7 +13,7 @@
 --     'Period-end balance', and
 --   * that entity has no 'year_end_close' row for the year, and
 --   * its P&L is still open: some P&L key (silver_main_accounts.is_pnl = 1; account x partner) sums over the year
---     to more than 0.01 in absolute value. A year the ERP closed nets to 0 and is not named.
+--     to more than materiality_floor() in absolute value (one shared floor, konsolidat#209). A year the ERP closed nets to 0 and is not named.
 -- The entities column lists the open members. Warn severity: the P&L accounts still read the right year to date;
 -- what is wrong is the balance sheet, whose retained earnings lacks that year's result.
 -- Fixture: test_fixtures/assert_consolidated_pnl_year_closed.must_flag.sql
@@ -52,7 +52,7 @@ pnl_open as (
         where main_account in (select main_account_id from {{ ref('silver_main_accounts') }} where is_pnl = 1)
         group by data_area_id, fiscal_year, main_account, partner_data_area_id
     )
-    where abs(key_total) > 0.01
+    where abs(key_total) > {{ materiality_floor() }}
     group by data_area_id, fiscal_year
 ),
 
