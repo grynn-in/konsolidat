@@ -95,6 +95,13 @@ Caddyfile will stop on it, and a `git checkout -- .` would drop the block. After
 repo's Caddyfile plus a read-only bind mount of a sites folder in the compose file; that changes the
 existing deployment and is a decision for Deepak.
 
+Every appended vhost must also carry `import konsol_excel_addin <upstream> <host>` (as `Caddyfile.demo-ext`
+does). The snippet is defined in the repo's Caddyfile and sets the CORS and framing headers on the Excel
+add-in's files; without it Excel on the web cannot read `functions.json` and every `=K.*()` cell shows
+`#NAME?`. A vhost appended by hand for another example stack needs the same line, with that stack's
+upstream. The appended block must come after the snippet's definition, which it does when appended to the
+end of the file.
+
 ## Removing the second stack
 
 `demo.sh off`; disable the reset timer and remove its unit files, then `systemctl daemon-reload`; delete the

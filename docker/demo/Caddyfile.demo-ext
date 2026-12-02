@@ -5,6 +5,7 @@
 # and the proxy error becomes the maintenance page below.
 https://demo-ext.konsolidat.com {
 	encode gzip
+	import konsol_excel_addin 172.30.0.1:8169 demo-ext.konsolidat.com
 	handle {
 		reverse_proxy 172.30.0.1:8169 {
 			header_up Host demo-ext.konsolidat.com
