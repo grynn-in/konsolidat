@@ -161,6 +161,9 @@ services:
       DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?run ./deploy.sh to generate secrets in .env}
       # konsol#229: EPM Settings' Measure-Check ClickHouse User.
       CLICKHOUSE_MEASURE_CHECK_PASSWORD: ${CLICKHOUSE_MEASURE_CHECK_PASSWORD:-}
+      # init.sh sets the site's host_name from these on an https stack.
+      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
+      SITE_SCHEME: ${SITE_SCHEME:-http}
     volumes:
       - frappe_sites:/home/frappe/frappe-bench/sites
       - frappe_logs:/home/frappe/frappe-bench/logs

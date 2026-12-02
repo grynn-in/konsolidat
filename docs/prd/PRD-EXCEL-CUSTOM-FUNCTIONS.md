@@ -118,7 +118,10 @@ amount** (best-effort, not cached so it retries) rather than replacing the value
 > `/api/method/konsol.excel_addin.manifest` on the site. Every address in it is that site's. A user
 > who installed the add-in from an older static `manifest.xml` removes it and installs the
 > downloaded file instead; a manifest Version change (2.0.6.0 at konsol#618) also needs that
-> reinstall. A site without an https `host_name` refuses the download.
+> reinstall. A site without an https `host_name` refuses the download. On an https stack the configurator
+(`docker/configurator/init.sh`) sets `host_name` to `https://<SITE_DOMAIN>` when it is unset, and
+never overwrites a value the operator set (it prints a WARN naming both); on http or localhost it
+leaves `host_name` unset.
 
 ## Open items / verification
 - Not runtime-verified: needs a live konsol site + Office.js host (desktop Excel or web) to

@@ -109,6 +109,24 @@ if [ "$SITE_NAME" != "localhost" ]; then
     fi
 fi
 
+# The Excel add-in manifest is built from the site's host_name (konsol
+# excel_addin.py refuses with 409 when it is unset). On an https stack with a
+# real domain, set it to https://<domain>. An operator's own value is never
+# overwritten: a different value is left and a WARN names both. On http or
+# localhost the local add-in path uses the localhost alias above and host_name
+# stays unset. Reading the key tolerates a missing file or key under `set -e`.
+if [ "${SITE_SCHEME:-}" = "https" ] && [ -n "${SITE_DOMAIN:-}" ] && [ "${SITE_DOMAIN}" != "localhost" ]; then
+    CURRENT_HOST_NAME="$(env/bin/python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("host_name") or "")' "sites/${SITE_NAME}/site_config.json" 2>/dev/null || true)"
+    if [ -z "${CURRENT_HOST_NAME}" ]; then
+        echo "Setting host_name to https://${SITE_DOMAIN} (Excel add-in manifest)..."
+        bench --site "$SITE_NAME" set-config host_name "https://${SITE_DOMAIN}"
+    elif [ "${CURRENT_HOST_NAME}" != "https://${SITE_DOMAIN}" ]; then
+        echo "WARN: host_name is ${CURRENT_HOST_NAME}, not https://${SITE_DOMAIN}; leaving the site's value."
+    fi
+else
+    echo "host_name left unset (SITE_SCHEME=${SITE_SCHEME:-unset}, SITE_DOMAIN=${SITE_DOMAIN:-unset}): the local add-in path uses the localhost alias."
+fi
+
 # Configure EPM Settings with ClickHouse connection
 echo "Configuring ClickHouse connection in EPM Settings..."
 bench --site "$SITE_NAME" execute konsol.install.setup_epm_settings \
