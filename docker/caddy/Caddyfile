@@ -1,17 +1,16 @@
-# SITE_SCHEME controls auto-HTTPS. Default `http` so localhost / IP-based
-# (LAN, VM) deploys serve plain HTTP — a bare host or IP makes Caddy issue an
-# internal-CA cert the browser rejects (grynn-in/konsolidat#59). Production with
-# a real DNS name sets SITE_SCHEME=https to re-enable Caddy auto-HTTPS / Let's
-# Encrypt. deploy.sh picks the scheme automatically from the --domain value.
-{$SITE_SCHEME:http}://{$SITE_DOMAIN:localhost} {
-	encode gzip
-
+# The Excel add-in's files, for every site that serves konsol: the main site
+# below and each example vhost appended beside it (docker/demo/Caddyfile.*).
+# Excel on the web fetches functions.json cross-origin to register the K.*
+# names; without Access-Control-Allow-Origin every =K.*() cell shows #NAME?.
+# Usage inside a site block: import konsol_excel_addin <upstream> <Host header>
+# tests/test_caddy_excel_addin.py requires the import in every site block.
+(konsol_excel_addin) {
 	# Excel Online hosts the add-in in an iframe on *.office.com — allow framing
 	# and drop any X-Frame-Options Frappe may send on static add-in assets.
 	@excel_addin_pane path /assets/konsol/excel-addin/index.html /assets/konsol/excel-addin/functions.js
 	handle @excel_addin_pane {
-		reverse_proxy frappe_backend:8069 {
-			header_up Host {$SITE_NAME:konsolidat.local}
+		reverse_proxy {args[0]} {
+			header_up Host {args[1]}
 			header_down -X-Frame-Options -Content-Security-Policy -Cache-Control
 		}
 		header {
@@ -24,8 +23,8 @@
 
 	@excel_addin_meta path /assets/konsol/excel-addin/functions.json
 	handle @excel_addin_meta {
-		reverse_proxy frappe_backend:8069 {
-			header_up Host {$SITE_NAME:konsolidat.local}
+		reverse_proxy {args[0]} {
+			header_up Host {args[1]}
 			header_down -X-Frame-Options -Content-Security-Policy -Cache-Control
 		}
 		header {
@@ -39,8 +38,8 @@
 
 	@excel_addin path /assets/konsol/excel-addin/*
 	handle @excel_addin {
-		reverse_proxy frappe_backend:8069 {
-			header_up Host {$SITE_NAME:konsolidat.local}
+		reverse_proxy {args[0]} {
+			header_up Host {args[1]}
 			header_down -X-Frame-Options -Content-Security-Policy -Cache-Control
 		}
 		header {
@@ -50,6 +49,17 @@
 			-X-Frame-Options
 		}
 	}
+}
+
+# SITE_SCHEME controls auto-HTTPS. Default `http` so localhost / IP-based
+# (LAN, VM) deploys serve plain HTTP — a bare host or IP makes Caddy issue an
+# internal-CA cert the browser rejects (grynn-in/konsolidat#59). Production with
+# a real DNS name sets SITE_SCHEME=https to re-enable Caddy auto-HTTPS / Let's
+# Encrypt. deploy.sh picks the scheme automatically from the --domain value.
+{$SITE_SCHEME:http}://{$SITE_DOMAIN:localhost} {
+	encode gzip
+
+	import konsol_excel_addin frappe_backend:8069 {$SITE_NAME:konsolidat.local}
 
 	handle {
 		reverse_proxy frappe_backend:8069 {
