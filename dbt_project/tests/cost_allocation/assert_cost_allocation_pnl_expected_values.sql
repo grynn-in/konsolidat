@@ -47,7 +47,9 @@ actual as (
     from {{ ref('gold_cost_allocation_pnl') }}
     where scenario_id = 'ZZSC' and data_area_id = 'ZZE1'
       and fiscal_year = 2026 and fiscal_period = 1
-      and allocation_dimension = 'dim_cost_center'
+      and allocation_dimension in (
+          select allocation_dimension from {{ source('epm_staging', 'cost_allocation_runs') }} where name = 'ZZEP'
+      )
 )
 
 select member, main_account, booked, allocated, after, runs, currency, sum(side) as imbalance
