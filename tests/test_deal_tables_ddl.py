@@ -41,7 +41,7 @@ POLICY_COLUMNS = (
     "disposal_gain_loss_account String DEFAULT '', disposal_proceeds_account String DEFAULT '', "
     "goodwill_amortisation_expense_account String DEFAULT '', "
     "acquisition_costs_account String DEFAULT '', partial_period_treatment String DEFAULT '', "
-    "exit_gain_loss_account String DEFAULT ''"
+    "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT ''"
 )
 GROUPS_BODY = (
     "(consolidation_group String, data_area_id String, entity_name String, "
@@ -171,6 +171,17 @@ class DealTablesDDL(unittest.TestCase):
         for col in _columns("(" + POLICY_COLUMNS + ")"):
             with self.subTest(column=col):
                 self.assertIn(col, documented)
+
+    def test_budget_exit_treatment_is_the_last_column_of_consolidation_groups(self):
+        """konsol#552 D1: exit_gain_loss_account moves to second to last."""
+        cols = _columns(GROUPS_BODY)
+        self.assertEqual(cols[-1], "budget_exit_treatment", cols)
+        self.assertEqual(cols[-2], "exit_gain_loss_account", cols)
+        statements = _create_statements(_read(INIT_DB), GROUPS_TABLE)
+        self.assertEqual(_columns(statements[0].split(GROUPS_TABLE, 1)[1].strip()), cols)
+        block = _source_block(_read(SOURCES), "epm_gold")
+        documented = _documented_columns(_table_block(block, "consolidation_groups"))
+        self.assertEqual(documented[-1], "budget_exit_treatment", documented)
 
     def test_ci_runs_this_test_and_watches_its_inputs(self):
         wf = _read(WORKFLOW)
