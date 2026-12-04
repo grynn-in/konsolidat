@@ -143,6 +143,28 @@ models:
       - name: rate_set
         description: "The Rate Set the row translated at: its Cycle's (epm_staging.budget_cycles.rate_set)."
 
+  - name: gold_budget_ownership_exits
+    description: >
+      konsol#552 D2 (Q2 b): the ownership exit events for the budget, tagged domain:scenarios so a
+      scenarios build never reads the actuals table gold_ownership_exits (#358 F1). The columns of
+      gold_ownership_exits plus exit_kind: 'disposal' where a full Business Disposal ended the link
+      (gold_ownership_exits leaves those out; the budget has no disposal journal), 'bare' otherwise.
+      From ownership_exits(include_disposals=true).
+    columns:
+      - name: consolidation_group
+      - name: data_area_id
+      - name: fiscal_year
+      - name: fiscal_period
+      - name: out_fiscal_year
+      - name: out_fiscal_period
+      - name: previous_fiscal_year
+      - name: previous_fiscal_period
+      - name: method_before
+      - name: share_before
+      - name: end_date
+      - name: exit_kind
+        description: "'bare' or 'disposal'."
+
   - name: gold_fully_consolidated_budget
     description: >
       konsol#348 S4 (W6; S4-Q3 a, S4-Q4 a, S4-Q8 b): the fully consolidated BUDGET, in
