@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **238** |
-| carrying their reasoning | 214 |
-| citing the issue that caused them | 212 |
+| assertions | **239** |
+| carrying their reasoning | 215 |
+| citing the issue that caused them | 213 |
 | severity `warn` (reports, does not stop a build) | 30 |
-| severity `error` (stops the build, and its children) | 208 |
+| severity `error` (stops the build, and its children) | 209 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 42
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 43
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 27
@@ -1173,6 +1173,14 @@ W6): the two plug layers of gold_fully_consolidated_budget, as hand literals, ov
 premise reworded after the #368 review): a sync-drift check between the three budget write-throughs. Since S3, Budget Annual Input rows (epm_gold.budget_annual_input) and Budget Entry lines (epm_raw.budget_entries) reach ClickHouse only while their Cycle is approved, and the approved Cycle itself reaches epm_staging.budget_cycles with its Rate Set. So in a consistent warehouse every Cycle gold_spread_budget names has a budget_cycles row, and gold_consolidated_budget_tb (which joins the fact to budget_cycles on the Cycle's name) consolidates every fact row. A row here is drift between the three write-throughs, not a draft budget: a Cycle cancelled or deleted after its lines synced, a reconcile_all that repaired one table and not another, a load that seeded the fact without the Cycle. The fact rows of such a Cycle are silently not translated, so this names every (scenario, cycle) the fact holds and budget_cycles does not, with the row count and years, for konsol.clickhouse.reconcile_all() to repair. Warn, not error: the missing Cycle's rows are the only ones affected, and the rest of the budget must still build. NOT IN rather than a LEFT JOIN null test (join_use_nulls=0).
 
 <sub>`warn` · `tests/assert_budget_cycle_is_approved.sql` · konsol#348 konsolidat#368</sub>
+
+### `budget_exit_treatment_declared`
+
+**konsol#552 step 1.**
+
+Decision: Deepak Pai, 18 Nov 2026 C (budget_exit_treatment declared per group, no default; a build with an exit inside an approved Cycle's year and no declaration on the root is an ERROR, the pattern of partial_period_treatment). Build questions Q1, Q3, Q5, decided under the standing rule on 5 Dec 2026 (not Deepak's own picks). One row per group root that has an exit event in gold_budget_ownership_exits whose fiscal_year has an approved Budget Cycle (epm_staging.budget_cycles holds submitted Cycles only; any scenario, forecast rounds included, Q5 a), and where one of these holds. The first exit (lowest year, period, entity) that fails names the row: 1. budget_exit_treatment is not exactly 'Follow ownership': blank, 'As approved, scope line' (not built), a typo. 2. It is 'Follow ownership' but the account the exit needs is blank: exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal' exit. 3. (Q3) The exit is mid-period (end_date is not the last day of the exit period, declared_periods()) and the root's partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance. A root row that is missing reads as blank (join_use_nulls=0 fills the default), so it is flagged by rule 1. Fixtures: dbt_project/test_fixtures/assert_budget_exit_treatment_declared.must_flag.sql (flags 5) and assert_budget_exit_treatment_declared.sql (all declared, passes).
+
+<sub>`error (default)` · `tests/assert_budget_exit_treatment_declared.sql` · konsol#552</sub>
 
 ### `budget_fact_grain_unique`
 
