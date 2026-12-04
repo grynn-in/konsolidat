@@ -8,9 +8,9 @@
 -- tables epm_gold.gold_scenario_trial_balance, epm_gold.gold_cost_allocation_frozen, epm_silver.silver_main_accounts
 INSERT INTO epm_staging.cost_allocation_runs (name, rule_set, method, allocation_dimension, receiver_account_mode, allocation_account, amounts_after_approval, data_area_id, scenario_id, fiscal_year, fiscal_period) VALUES
 ('ZZEP','ZZRS1','Step-Down','dim_cost_center','Sender''s Own Accounts','','Follow Latest Data','ZZE1','ZZSC',2026,1),
-('ZZEQ','ZZRS2','Direct','dim_cost_center','Sender''s Own Accounts','','Follow Latest Data','ZZE1','ZZSC',2026,3);
+('ZZEY','ZZRS2','Direct','dim_cost_center','Sender''s Own Accounts','','Follow Latest Data','ZZE1','ZZSC',2026,3);
 INSERT INTO epm_staging.cost_allocation_run_accounts (parent, idx, main_account, declared_account) VALUES
-('ZZEP',1,'ZZ6000',''),('ZZEQ',1,'ZZ6000','');
+('ZZEP',1,'ZZ6000',''),('ZZEY',1,'ZZ6000','');
 INSERT INTO epm_staging.cost_allocation_coefficients (run, origin_member, step, sender_member, receiver_member, driver, hop_kind, pool_coefficient, coefficient) VALUES
 ('ZZEP','ZZIT',1,'ZZIT','ZZHR','ZZ Headcount','own',1,0.2),
 ('ZZEP','ZZIT',1,'ZZIT','ZZSA','ZZ Headcount','own',1,0.5),
@@ -19,7 +19,7 @@ INSERT INTO epm_staging.cost_allocation_coefficients (run, origin_member, step, 
 ('ZZEP','ZZIT',2,'ZZHR','ZZOP','ZZ Headcount','pass',0.2,0.075),
 ('ZZEP','ZZHR',2,'ZZHR','ZZSA','ZZ Headcount','own',1,0.625),
 ('ZZEP','ZZHR',2,'ZZHR','ZZOP','ZZ Headcount','own',1,0.375),
-('ZZEQ','ZZIT',1,'ZZIT','ZZSA','ZZ Headcount','own',1,1);
+('ZZEY','ZZIT',1,'ZZIT','ZZSA','ZZ Headcount','own',1,1);
 INSERT INTO epm_silver.silver_main_accounts (main_account_id, is_pnl) VALUES
 ('ZZ6000',1),('ZZ4000',1),('ZZ1000',0);
 INSERT INTO epm_gold.gold_scenario_trial_balance (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, dim_cost_center, currency, amount) VALUES
