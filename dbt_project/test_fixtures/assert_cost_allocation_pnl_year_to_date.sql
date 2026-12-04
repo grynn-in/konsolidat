@@ -5,7 +5,8 @@
 -- konsol#269 option E stage B built fixture (scope amended 5 Dec 2026, review of konsolidat#410):
 -- a year with runs in P1 and P3 and none in P2. ZZEP is the worked example in P1 (Step-Down,
 -- Sender's Own Accounts); ZZEQ in P3 is Direct, IT's pool on ZZ6000 all to Sales. The trial
--- balance (currency ZZC) has P1, P2 and P3 of 2026 and one row in 2025 P12, a year with no run.
+-- balance (currency ZZC) has P1 (as the expected_values fixture, so that test holds here too), P2
+-- and P3 of 2026 and one row in 2025 P12, a year with no run.
 -- Expected: P2 rows with booked = the trial balance (IT 1,000, HR 400, Sales/ZZ4000 -5,500),
 -- allocated 0, runs []; P3 rows IT 1,000 - 1,000, Sales 0 + 1,000, Sales/ZZ4000 -6,000; no 2025 row.
 -- tables epm_gold.gold_scenario_trial_balance, epm_gold.gold_cost_allocation_frozen, epm_silver.silver_main_accounts
@@ -28,6 +29,7 @@ INSERT INTO epm_silver.silver_main_accounts (main_account_id, is_pnl) VALUES
 INSERT INTO epm_gold.gold_scenario_trial_balance (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, dim_cost_center, currency, amount) VALUES
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZIT','ZZC',1000),
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZHR','ZZC',400),
+('ZZSC','ZZE1',2026,1,'ZZ6000','','ZZC',10),
 ('ZZSC','ZZE1',2026,1,'ZZ4000','ZZSA','ZZC',-5000),
 ('ZZSC','ZZE1',2026,2,'ZZ6000','ZZIT','ZZC',1000),
 ('ZZSC','ZZE1',2026,2,'ZZ6000','ZZHR','ZZC',400),

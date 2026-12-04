@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **241** |
-| carrying their reasoning | 217 |
-| citing the issue that caused them | 215 |
+| assertions | **242** |
+| carrying their reasoning | 218 |
+| citing the issue that caused them | 216 |
 | severity `warn` (reports, does not stop a build) | 30 |
-| severity `error` (stops the build, and its children) | 211 |
+| severity `error` (stops the build, and its children) | 212 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 45
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 46
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 27
@@ -1373,6 +1373,14 @@ Conservation and line coverage hold for any model that sums the right columns; o
 Per (scenario, entity, year, period, allocation dimension, member, account), `allocated` in gold_cost_allocation_pnl is the sum of gold_cost_allocation.amount on the same key (live and frozen lines, every approved run), and `runs` is the sorted set of runs whose lines touch the key. So a line on an account outside the model's scope, a line counted twice, a run left out of `runs`, or a key the model holds twice (its grain) is named here. Rows returned are violations, the two sides side by side: model_allocated != line_amount   the amounts differ (0 on the model side: the key is missing from the model); model_runs != line_runs          the run list differs; model_rows > 1                   the key is held twice (the model's grain). UNION ALL + GROUP BY multiset diff, never EXCEPT: ClickHouse's analyzer prunes the compared columns of an EXCEPT under count() (konsolidat#361), and a LEFT JOIN would fill a missing side with 0 (join_use_nulls=0) and hide it. Exact comparison: both tables carry Decimal(38,16).
 
 <sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_matches_lines.sql` · konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_pnl_year_to_date`
+
+**A period with no run still has its booked P&L in the allocated P&L (konsol#269 option E, stage B;**
+
+scope amended 5 Dec 2026, review of konsolidat#410). The report's Year to Date view sums periods 1..P. If the model held only the periods that have allocation lines, a year with runs in P1 and P3 but not P2 would sum P1 and P3 and silently leave out P2's whole booked P&L. So the scope is every (scenario, entity, year, dimension) with a line in ANY period of the year, crossed with every period the scenario trial balance holds for that (scenario, entity, year): a period with no run shows booked = the trial balance, allocated 0, runs [], after = booked. A year with no run at all has no rows (the report says so rather than showing booked as if allocated). The values belong to fixture runs ZZEP (P1, the worked example) and ZZEQ (P3, Direct: IT's 1,000 on ZZ6000 all to Sales) of ZZSC/ZZE1 2026, with trial balance rows in P1, P2 and P3 and one in 2025 P12 that must not appear: P2 (no run): IT/ZZ6000 1,000; HR/ZZ6000 400; Sales/ZZ4000 -5,500; all allocated 0, runs []. P3 (ZZEQ):   IT/ZZ6000 1,000 - 1,000 = 0; Sales/ZZ6000 0 + 1,000; Sales/ZZ4000 -6,000 untouched. P1 is assert_cost_allocation_pnl_expected_values' job. The names are fixture data, so the test is enabled only under the fixture gate (var fixture_only_tests). UNION ALL + GROUP BY multiset diff of the whole row, never EXCEPT (konsolidat#361), no join (join_use_nulls=0). Rows returned are violations: imbalance +1 is an expected row the model lacks (a dropped period), -1 a model row not expected (a wrong value, or a year with no run).
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_year_to_date.sql` · konsol#269 konsolidat#361 konsolidat#410</sub>
 
 ### `cost_allocation_sender_relieved_once`
 

@@ -15,10 +15,17 @@
 -- assert_cost_allocation_pnl_conserved, and the line coverage per key by
 -- assert_cost_allocation_pnl_matches_lines.
 --
--- Scope. Only the slices (scenario, entity, year, period, dimension) that have at
--- least one line in gold_cost_allocation (live and frozen, every approved run):
--- a slice no run allocates has no allocated P&L, and the report says so rather
--- than showing booked amounts as if they were allocated. Within a slice the
+-- Scope (amended 5 Dec 2026, review of konsolidat#410). Every (scenario, entity,
+-- year, dimension) that has at least one line in gold_cost_allocation (live and
+-- frozen, every approved run) in ANY period of the year, crossed with every
+-- period the scenario trial balance holds for that (scenario, entity, year); plus
+-- the slice of any line whose period has no trial balance row, so no line is ever
+-- dropped. A period with no run shows booked = the trial balance, allocated 0,
+-- runs [] and after = booked, so the report's Year to Date sum (periods 1..P)
+-- never leaves out a period's booked P&L (assert_cost_allocation_pnl_year_to_date:
+-- runs in P1 and P3, none in P2). A year no run allocates has no rows, and the
+-- report says so rather than showing booked amounts as if they were allocated.
+-- Within a slice the
 -- accounts are every P&L account of the chart (silver_main_accounts.is_pnl, the
 -- same flag gold_trial_balance carries) that the scenario trial balance holds
 -- for the slice, plus any account the lines touch even if it is not P&L (an
@@ -54,9 +61,40 @@ with lines as (
     from {{ ref('gold_cost_allocation') }}
 ),
 
+-- The years (and dimensions) the runs allocate in ...
+allocated_years as (
+    select distinct scenario_id, data_area_id, fiscal_year, allocation_dimension
+    from lines
+),
+
+-- ... crossed with every period the trial balance holds for them, plus the
+-- period of every line (a line whose period has no trial balance row is kept).
+-- UNION ALL + DISTINCT, so the inner join below adds nothing a line lacks.
 slices as (
     select distinct scenario_id, data_area_id, fiscal_year, fiscal_period, allocation_dimension
-    from lines
+    from (
+        select
+            y.scenario_id as scenario_id,
+            y.data_area_id as data_area_id,
+            y.fiscal_year as fiscal_year,
+            p.fiscal_period as fiscal_period,
+            y.allocation_dimension as allocation_dimension
+        from allocated_years as y
+        inner join (
+            select distinct scenario_id, data_area_id, fiscal_year, fiscal_period
+            from {{ ref('gold_scenario_trial_balance') }}
+            where (scenario_id, data_area_id, fiscal_year)
+                  in (select scenario_id, data_area_id, fiscal_year from allocated_years)
+        ) as p
+            on p.scenario_id = y.scenario_id
+            and p.data_area_id = y.data_area_id
+            and p.fiscal_year = y.fiscal_year
+
+        union all
+
+        select scenario_id, data_area_id, fiscal_year, fiscal_period, allocation_dimension
+        from lines
+    )
 ),
 
 line_accounts as (

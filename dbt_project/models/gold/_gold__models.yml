@@ -399,8 +399,11 @@ models:
       scenario, entity, year, period, allocation dimension, member and account, with
       what the scenario trial balance books there (booked), what the approved allocation
       runs move (allocated, the sum of their lines, live and frozen) and the result
-      (after = booked + allocated). Only slices with at least one allocation line; every
-      P&L account of the slice's trial balance plus any account the lines touch. Read by
+      (after = booked + allocated). Every (scenario, entity, year, dimension) with at least
+      one allocation line in any period of the year, crossed with every period the scenario
+      trial balance holds for it, so a period with no run keeps its booked P&L (allocated 0,
+      runs []) and a year-to-date sum drops nothing; every P&L account of the slice's trial
+      balance plus any account the lines touch. Read by
       the Allocated P&L report and the Excel measure. Domain allocation, an isolated scope.
     config:
       contract:

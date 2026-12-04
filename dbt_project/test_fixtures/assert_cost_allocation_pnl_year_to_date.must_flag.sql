@@ -25,6 +25,7 @@ INSERT INTO epm_silver.silver_main_accounts (main_account_id, is_pnl) VALUES
 INSERT INTO epm_gold.gold_scenario_trial_balance (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, dim_cost_center, currency, amount) VALUES
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZIT','ZZC',1000),
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZHR','ZZC',400),
+('ZZSC','ZZE1',2026,1,'ZZ6000','','ZZC',10),
 ('ZZSC','ZZE1',2026,1,'ZZ4000','ZZSA','ZZC',-5000),
 ('ZZSC','ZZE1',2026,2,'ZZ6000','ZZIT','ZZC',1100),
 ('ZZSC','ZZE1',2026,2,'ZZ6000','ZZHR','ZZC',400),
