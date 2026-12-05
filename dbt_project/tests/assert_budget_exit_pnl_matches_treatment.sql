@@ -14,7 +14,7 @@
 -- declaration cut nothing (konsolidat#652 review, finding 1). P's span is the declared Regular period (epm_staging.fiscal_periods). Each
 -- (scenario, cycle, layer) the budget holds E in at P whose Cycle's fiscal year is P's year is its own consolidation.
 --
--- The rule, per P&L account of E (gold_consolidated_budget_tb.is_pnl = 1, the classification line 105 reads): the amount
+-- The rule, per P&L account AND dimension slice of E (gold_consolidated_budget_tb.is_pnl = 1, the classification line 105 reads): the amount
 -- in P, summed over EVERY layer of
 -- gold_fully_consolidated_budget, must equal the entity layer's amount in P (gold_consolidated_budget_tb,
 -- group_amount) times keep, within materiality_floor():
@@ -25,7 +25,9 @@
 --                        disposal journal also posts no line 105 for it (the uploaded period is the stub, unscaled).
 -- An undeclared treatment on a mid-period exit is an ERROR of assert_budget_exit_treatment_declared (Q3 a), not here. The root's exit_gain_loss_account
 -- and disposal_gain_loss_account are excluded from both sides: they carry the balancing figure, not the entity's P&L.
--- Dimension slices are summed per account.
+-- Compared per slice within 0.01, as assert_post_disposal_pnl_carries_its_slices compares (konsolidat#652 review, finding 2):
+-- the model floors line 105 at materiality_floor() per slice, so a slice under it posts nothing; summed per account, several
+-- such slices could exceed the floor and raise an ERROR that skips the chain downstream. Fixture: .sub_floor_slices.
 --
 -- Fixtures: the same entity in three groups of treatment. Group ZZXG (USD); root: nci_account ZZ3500,
 -- exit_gain_loss_account ZZ4960, disposal_gain_loss_account ZZ4970, budget_exit_treatment 'Follow ownership'.
@@ -129,6 +131,7 @@ expected as (
     select s.consolidation_group as consolidation_group, s.data_area_id as data_area_id,
         s.exit_year as exit_year, s.exit_period as exit_period, s.scenario_id as scenario_id, s.cycle as cycle,
         s.layer as layer, s.treatment as treatment, b.main_account as main_account,
+        {{ dim_select(prefix='b.', dims=get_budget_dimensions(), trailing=true) }}
         sum(toFloat64(b.group_amount)) * any(s.keep) as expected_amount, toFloat64(0) as actual_amount
     from scope as s
     inner join {{ ref('gold_consolidated_budget_tb') }} as b
@@ -138,6 +141,7 @@ expected as (
     where b.is_pnl = 1 and b.main_account != s.exit_account and b.main_account != s.disposal_account
     group by s.consolidation_group, s.data_area_id, s.exit_year, s.exit_period, s.scenario_id, s.cycle, s.layer,
         s.treatment, b.main_account
+        {{ dim_group_by(prefix='b.', dims=get_budget_dimensions(), leading=true) }}
 ),
 
 {# what the FCB holds: every layer, E's P&L accounts, P #}
@@ -145,6 +149,7 @@ actual as (
     select s.consolidation_group as consolidation_group, s.data_area_id as data_area_id,
         s.exit_year as exit_year, s.exit_period as exit_period, s.scenario_id as scenario_id, s.cycle as cycle,
         s.layer as layer, s.treatment as treatment, f.main_account as main_account,
+        {{ dim_select(prefix='f.', dims=get_budget_dimensions(), trailing=true) }}
         toFloat64(0) as expected_amount, sum(toFloat64(f.amount)) as actual_amount
     from scope as s
     inner join {{ ref('gold_fully_consolidated_budget') }} as f
@@ -155,6 +160,7 @@ actual as (
       and f.main_account != s.exit_account and f.main_account != s.disposal_account
     group by s.consolidation_group, s.data_area_id, s.exit_year, s.exit_period, s.scenario_id, s.cycle, s.layer,
         s.treatment, f.main_account
+        {{ dim_group_by(prefix='f.', dims=get_budget_dimensions(), leading=true) }}
 ),
 
 both_sides as (
@@ -165,7 +171,10 @@ both_sides as (
 
 select 'exit-period P&L does not follow the treatment' as check_name,
     consolidation_group, data_area_id as exited_entity, exit_year, exit_period, scenario_id, cycle, layer,
-    treatment, main_account, sum(expected_amount) as expected_total, sum(actual_amount) as actual_total
+    treatment, main_account,
+    {{ dim_select(dims=get_budget_dimensions(), trailing=true) }}
+    sum(expected_amount) as expected_total, sum(actual_amount) as actual_total
 from both_sides
 group by consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle, layer, treatment, main_account
-having abs(actual_total - expected_total) > {{ materiality_floor() }}
+         {{ dim_group_by(dims=get_budget_dimensions(), leading=true) }}
+having abs(actual_total - expected_total) > 0.01
