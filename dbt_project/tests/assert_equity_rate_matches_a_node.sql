@@ -1,4 +1,3 @@
-{{ config(severity='warn') }}
 -- A Historical Equity Rate names a (group, entity) pair that is an entity node of
 -- that group; a rate keyed to a pair no node matches is dead, and is named here.
 --
@@ -34,6 +33,8 @@
 --   test_fixtures/assert_equity_rate_matches_a_node.must_flag.sql — ZZGRP/ZZXX, two
 --       tranches, no node: flagged once.
 --   test_fixtures/assert_equity_rate_matches_a_node.sql — every rate under a node.
+
+{{ config(severity='warn') }}
 
 with nodes as (
     select distinct consolidation_group, data_area_id
