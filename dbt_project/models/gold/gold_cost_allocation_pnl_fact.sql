@@ -27,9 +27,12 @@
    A view, not a table: it carries no number of its own, and
    assert_cost_allocation_pnl_fact_matches_table holds it to the table row for
    row. Types are the table's (Decimal(38,16) amounts, UInt16/UInt8 periods);
-   if(cond, String, NULL) makes each dimension column Nullable(String).
-   konsol's `allocated_pnl` Dataset reads it (measures booked_amount,
-   allocated_amount, after_amount; scenario_id bound; no layer). #}
+   if(cond, String, NULL) makes each dimension column Nullable(String). The
+   amounts are named after konsol's Measures, booked_amount, allocated_amount
+   and after_amount: a K.EPM flat or hierarchy read builds sum(<measure name>)
+   over the Dataset's table, so the column must carry the Measure's name
+   (#411 review B1). konsol's `allocated_pnl` Dataset reads it (scenario_id
+   bound; no layer). #}
 
 {%- set dims = get_budget_dimensions() %}
 
@@ -45,7 +48,7 @@ select
     {%- for d in dims %}
     if(allocation_dimension = '{{ d.name }}', member, NULL) as {{ d.name }},
     {%- endfor %}
-    booked,
-    allocated,
-    after
+    booked as booked_amount,
+    allocated as allocated_amount,
+    after as after_amount
 from {{ ref('gold_cost_allocation_pnl') }}

@@ -463,9 +463,10 @@ models:
       to the table row for row. One row set per allocation dimension, each the whole
       booked P&L of its slice: assert_cost_allocation_pnl_one_dimension_per_slice
       (warn) names a (scenario, entity, year) allocated on more than one, where a read
-      naming no dimension counts booked twice. Read by konsol's allocated_pnl Dataset
-      (K.EPM: booked_amount, allocated_amount, after_amount). Domain allocation, an
-      isolated scope.
+      naming no dimension counts booked twice. The amounts are booked_amount,
+      allocated_amount and after_amount, the names of konsol's Measures (a K.EPM read
+      builds sum(<measure name>)). Read by konsol's allocated_pnl Dataset. Domain
+      allocation, an isolated scope.
     columns:
       - name: scenario_id
         description: "As gold_cost_allocation_pnl"
@@ -483,12 +484,12 @@ models:
         description: "The dimension the slice's runs allocate on; the dimension column of that name carries the member"
       - name: runs
         description: "Array(String), as gold_cost_allocation_pnl"
-      - name: booked
-        description: "Decimal(38, 16), as gold_cost_allocation_pnl"
-      - name: allocated
-        description: "Decimal(38, 16), as gold_cost_allocation_pnl"
-      - name: after
-        description: "Decimal(38, 16), as gold_cost_allocation_pnl"
+      - name: booked_amount
+        description: "gold_cost_allocation_pnl.booked, Decimal(38, 16); named after konsol's Measure, since a K.EPM read builds sum(<measure name>)"
+      - name: allocated_amount
+        description: "gold_cost_allocation_pnl.allocated, Decimal(38, 16); named after konsol's Measure"
+      - name: after_amount
+        description: "gold_cost_allocation_pnl.after, Decimal(38, 16); named after konsol's Measure"
 
   - name: gold_cost_allocation_absorption
     description: >
