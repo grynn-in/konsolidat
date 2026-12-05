@@ -18,7 +18,7 @@ INSERT INTO epm_gold.gold_cost_allocation_pnl (scenario_id, data_area_id, fiscal
 ('ZZSC','ZZE1',2026,1,'dim_cost_center','ZZSA','ZZ6000','ZZC',0,875,875,['ZZEP']),
 ('ZZSC','ZZE1',2026,1,'dim_cost_center','ZZOP','ZZ6000','ZZC',0,525,525,['ZZEP']),
 ('ZZSC','ZZE1',2026,1,'dim_cost_center','ZZSA','ZZ4000','ZZC',-5000,0,-5000,[]);
-INSERT INTO epm_gold.gold_cost_allocation_pnl_fact (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, currency, allocation_dimension, runs, dim_cost_center, dim_department, booked, allocated, after) VALUES
+INSERT INTO epm_gold.gold_cost_allocation_pnl_fact (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, currency, allocation_dimension, runs, dim_cost_center, dim_department, booked_amount, allocated_amount, after_amount) VALUES
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZC','dim_cost_center',['ZZEP'],'ZZIT',NULL,1000,-1000,0),
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZC','dim_cost_center',['ZZEP'],NULL,'ZZHR',400,-400,0),
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZC','dim_cost_center',['ZZEP'],'ZZSA','ZZSA',0,875,875),

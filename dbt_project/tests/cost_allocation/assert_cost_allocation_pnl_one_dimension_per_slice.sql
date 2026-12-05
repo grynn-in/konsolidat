@@ -15,7 +15,7 @@ select
     data_area_id,
     fiscal_year,
     arraySort(groupUniqArray(allocation_dimension)) as allocation_dimensions,
-    sum(booked) as booked_total
+    sum(booked_amount) as booked_total
 from {{ ref('gold_cost_allocation_pnl_fact') }}
 group by scenario_id, data_area_id, fiscal_year
 having uniqExact(allocation_dimension) > 1

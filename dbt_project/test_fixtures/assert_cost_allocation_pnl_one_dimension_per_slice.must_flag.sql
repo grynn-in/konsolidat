@@ -5,7 +5,7 @@
 -- the trial balance books 2,000). One row names the slice with both dimensions. ZZE2, on one
 -- dimension, is not named.
 -- tables epm_gold.gold_cost_allocation_pnl_fact
-INSERT INTO epm_gold.gold_cost_allocation_pnl_fact (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, currency, allocation_dimension, runs, booked, allocated, after) VALUES
+INSERT INTO epm_gold.gold_cost_allocation_pnl_fact (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, currency, allocation_dimension, runs, booked_amount, allocated_amount, after_amount) VALUES
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZC','dim_cost_center',['ZZEP'],1000,-1000,0),
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZC','dim_cost_center',['ZZEP'],0,1000,1000),
 ('ZZSC','ZZE1',2026,2,'ZZ6000','ZZC','dim_cost_center',[],1000,0,1000),

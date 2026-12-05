@@ -2,8 +2,10 @@
 -- stage C). gold_cost_allocation_pnl_fact is the K.EPM shape of
 -- gold_cost_allocation_pnl: the same key, currency, amounts and runs, with the
 -- table's `member` moved onto one column per budget dimension, the row's own
--- allocation_dimension, and NULL on every other dimension column. So the fact
--- must hold exactly the table's rows, with
+-- allocation_dimension, and NULL on every other dimension column, and the
+-- amounts named after konsol's Measures (booked_amount, allocated_amount,
+-- after_amount: a K.EPM read builds sum(<measure name>)). So the fact must hold
+-- exactly the table's rows, with
 --   own_member    the fact's column named by allocation_dimension = the table's
 --                 member ('' = Unassigned stays ''); NULL on both sides when the
 --                 dimension is not a budget dimension of the site;
@@ -27,7 +29,7 @@ with table_rows as (
             cast([{% for d in dims %}'{{ d.name }}'{% if not loop.last %}, {% endif %}{% endfor %}] as Array(String)),
             allocation_dimension)) as members_set,
         if(members_set = 1, cast(member as Nullable(String)), cast(NULL as Nullable(String))) as own_member,
-        booked, allocated, after, runs,
+        booked as booked_amount, allocated as allocated_amount, after as after_amount, runs,
         1 as side
     from {{ ref('gold_cost_allocation_pnl') }}
 ),
@@ -45,27 +47,27 @@ fact_rows as (
         {%- else %}
         cast(NULL as Nullable(String)) as own_member,
         {%- endif %}
-        booked, allocated, after, runs,
+        booked_amount, allocated_amount, after_amount, runs,
         -1 as side
     from {{ ref('gold_cost_allocation_pnl_fact') }}
 )
 
 select
     scenario_id, data_area_id, fiscal_year, fiscal_period, allocation_dimension, main_account, currency,
-    own_member, members_set, booked, allocated, after, runs,
+    own_member, members_set, booked_amount, allocated_amount, after_amount, runs,
     sum(side) as imbalance
 from (
     select
         scenario_id, data_area_id, fiscal_year, fiscal_period, allocation_dimension, main_account, currency,
-        own_member, members_set, booked, allocated, after, runs, side
+        own_member, members_set, booked_amount, allocated_amount, after_amount, runs, side
     from table_rows
     union all
     select
         scenario_id, data_area_id, fiscal_year, fiscal_period, allocation_dimension, main_account, currency,
-        own_member, members_set, booked, allocated, after, runs, side
+        own_member, members_set, booked_amount, allocated_amount, after_amount, runs, side
     from fact_rows
 )
 group by
     scenario_id, data_area_id, fiscal_year, fiscal_period, allocation_dimension, main_account, currency,
-    own_member, members_set, booked, allocated, after, runs
+    own_member, members_set, booked_amount, allocated_amount, after_amount, runs
 having imbalance != 0
