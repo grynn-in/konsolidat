@@ -140,7 +140,7 @@ both_sides as (
 
 select 'exit-period P&L does not follow the treatment' as check_name,
     consolidation_group, data_area_id as exited_entity, exit_year, exit_period, scenario_id, cycle, layer,
-    treatment, main_account, sum(expected_amount) as expected_amount, sum(actual_amount) as actual_amount
+    treatment, main_account, sum(expected_amount) as expected_total, sum(actual_amount) as actual_total
 from both_sides
 group by consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle, layer, treatment, main_account
-having abs(sum(actual_amount) - sum(expected_amount)) > {{ materiality_floor() }}
+having abs(actual_total - expected_total) > {{ materiality_floor() }}
