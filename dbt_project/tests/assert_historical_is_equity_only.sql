@@ -14,7 +14,7 @@
     account is simply never applied and the balance quietly falls back to the
     closing rate. Silent is the problem. This names the declaration instead.
 
-    Error, not warn. assert_equity_rate_coverage warns because every row it
+    Error, not warn. The retired assert_equity_rate_coverage warned because every row it
     returns is master data with a defined fallback (equity with no historical
     rate translates at closing, which is a decision, not a mistake). A
     historical declaration on a non-equity account has no such reading: it is

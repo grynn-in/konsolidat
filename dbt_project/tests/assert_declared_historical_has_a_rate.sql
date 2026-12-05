@@ -11,7 +11,7 @@
 -- silent one: nothing said WHICH account or WHICH period translated at the wrong
 -- rate.
 --
--- Division of labour with assert_equity_rate_coverage: that test answers "this
+-- Division of labour with the retired assert_equity_rate_coverage (konsolidat#294; its orphan clause is assert_equity_rate_not_orphaned): that test answered "this
 -- entity node has no equity rates AT ALL" (and names rates keyed to a non-node),
 -- which is an entity-level master-data gap. It never mentions an account or a
 -- period. This test answers the finer question the declaration creates: "this
@@ -49,7 +49,7 @@
 -- ever looks at a historical rate. Requiring a rate there made every single-currency site warn
 -- on every build. The same two columns decide it here, so test and model cannot disagree.
 --
--- Severity warn, matching assert_equity_rate_coverage: a declared account with no
+-- Severity warn, matching the retired assert_equity_rate_coverage: a declared account with no
 -- rate is master data with a defined fallback, not a broken ledger. It must name the
 -- gap precisely enough to act on, which is what the message does.
 
