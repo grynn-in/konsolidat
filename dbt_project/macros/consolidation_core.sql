@@ -71,11 +71,14 @@
                        because gold_ownership_exit_journal derecognises the
                        pre-exit balance and the acquisition journal's line (0)
                        brings it back in. Budget: none (the default). A budget
-                       posts no exit journal, so no reset: stint is 0 on every
-                       row, as before #358, and the core renders no join to the
-                       exits and no ref, so a tag:domain:scenarios build never
-                       reads a model it does not build. What a budget does at
-                       an exit is open (follow-up).
+                       exit is derecognised by the ownership_exit layer of
+                       gold_fully_consolidated_budget (konsol#552, Follow
+                       ownership), and a budget re-entry is out of scope (Q8 a:
+                       assert_budget_rows_after_exit_named warns on it), so no
+                       reset: stint is 0 on every row, as before #358, and the
+                       core renders no join to the exits and no ref, so a
+                       tag:domain:scenarios build never reads a model it does
+                       not build.
 
    Nothing here may add a column before partner_data_area_id of
    {p}consolidated: the actuals model appends by position (see its notes), and

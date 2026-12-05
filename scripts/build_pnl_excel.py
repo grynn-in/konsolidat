@@ -93,7 +93,7 @@ PNL_FORMULAS = {
 }
 
 # ── Balance Sheet Structure ────────────────────────────────
-# BS uses ytd_net_amount — cumulative position at end of period
+# BS uses cumulative_balance — cumulative position at end of period
 BS_SECTIONS = [
     # --- Current Assets ---
     ("_HEADER", "Current Assets", 0),
@@ -550,10 +550,10 @@ def _cf_extra_builder(ws, row, tag, label, periods, entity_ref, year_ref,
         for pi in range(len(periods)):
             col = pi + 3
             c = ws.cell(row=row, column=col)
-            # Sum ytd_net_amount at P12 of prior year for all cash accounts
+            # Sum cumulative_balance at P12 of prior year for all cash accounts
             parts = []
             for ca in CASH_ACCOUNTS:
-                parts.append(f'EPM({entity_ref},{year_ref}-1,12,"{ca}","ytd_net_amount")')
+                parts.append(f'EPM({entity_ref},{year_ref}-1,12,"{ca}","cumulative_balance")')
             c.value = "=-(" + "+".join(parts) + ")"
             c.number_format = NUM_FMT
             c.font = font_normal
@@ -633,7 +633,7 @@ def main():
                 sections=BS_SECTIONS,
                 formulas=BS_FORMULAS,
                 periods=BS_PERIODS,
-                measure="ytd_net_amount",
+                measure="cumulative_balance",
                 sign_flip=True,
                 theme=THEME_BS,
             )

@@ -48,7 +48,11 @@
 
    A macro returning a subquery, not a model, for the reason declared_periods() is: no node to build or
    order. Used as `from {{ ownership_exits() }} as x`. #}
-{% macro ownership_exits() %}
+{# konsol#552 D2 (Q2 b): include_disposals=false (the default, the actuals) leaves out an exit whose link a full
+   Business Disposal of E ended. include_disposals=true keeps those rows, for the budget, which has no disposal
+   journal (gold_budget_ownership_exits). The result then carries exit_kind: 'disposal' for such a row, 'bare'
+   for every other. Both variants return the column, so a reader selects columns by name. #}
+{% macro ownership_exits(include_disposals=false) %}
     (
         with ex_entities as (
             select distinct data_area_id
@@ -153,7 +157,9 @@
             c.prev_method as method_before,
             c.prev_share as share_before,
             {# join_use_nulls=0: a miss reads n_ends = 0 #}
-            if(en.n_ends = 0, cast(null as Nullable(Date)), cast(en.last_end as Nullable(Date))) as end_date
+            if(en.n_ends = 0, cast(null as Nullable(Date)), cast(en.last_end as Nullable(Date))) as end_date,
+            {# join_use_nulls=0: a miss reads ended_by_own_disposal = 0, so 'bare' #}
+            if(en.ended_by_own_disposal = 1, 'disposal', 'bare') as exit_kind
         from ex_candidates as c
         left join ex_ends as en
             on en.consolidation_group = c.consolidation_group and en.data_area_id = c.data_area_id
@@ -161,6 +167,9 @@
         left join ex_holding as h
             on h.consolidation_group = c.consolidation_group and h.data_area_id = c.data_area_id
             and h.fiscal_year = c.fiscal_year and h.fiscal_period = c.fiscal_period
+{%- if include_disposals %}
+{%- else %}
         where coalesce(en.ended_by_own_disposal, 0) = 0
+{%- endif %}
     )
 {% endmacro %}

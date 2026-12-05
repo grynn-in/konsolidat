@@ -63,7 +63,11 @@ CAST_TEST = "assert_cast_to_decimal128_is_exact"
 #: view. @gold_spread_budget builds the views, so the tests run against them; it adds
 #: those two models and nothing else. A site's first build is a full build
 #: (scripts/dbt-init.sh), which builds them anyway.
-SELECTION = ("@silver_main_accounts", "@gold_spread_budget")
+#: konsol#552 D3: assert_budget_exit_treatment_declared refs gold_budget_ownership_exits,
+#: which no descendant or ancestor of the two nodes above reads, so eager indirect
+#: selection ran the test against a relation that was never built (ERROR on a fresh site).
+#: Naming the model builds it first; it adds that one model.
+SELECTION = ("@silver_main_accounts", "@gold_spread_budget", "gold_budget_ownership_exits")
 
 
 #: konsol#287: the budget input tables name no dimension in init-db.sql; konsol
