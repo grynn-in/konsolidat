@@ -16,6 +16,9 @@ on:
       - 'tests/test_no_shipped_dimensions.py'
       - 'tests/test_no_month_period_macro.py'
       - 'tests/test_caddy_excel_addin.py'
+      - 'tests/test_no_ytd_net_amount_measure.py'
+      - 'scripts/build_pnl_excel.py'
+      - 'excel/Open_EPM_PnL.xlsx'
       - 'docker/caddy/Caddyfile'
       - 'docker/demo/Caddyfile*'
       - 'tests/test_budget_models_read_no_erp.py'
@@ -62,6 +65,9 @@ on:
       - 'tests/test_no_shipped_dimensions.py'
       - 'tests/test_no_month_period_macro.py'
       - 'tests/test_caddy_excel_addin.py'
+      - 'tests/test_no_ytd_net_amount_measure.py'
+      - 'scripts/build_pnl_excel.py'
+      - 'excel/Open_EPM_PnL.xlsx'
       - 'docker/caddy/Caddyfile'
       - 'docker/demo/Caddyfile*'
       - 'tests/test_budget_models_read_no_erp.py'
@@ -175,6 +181,11 @@ jobs:
       # functions.json carries CORS and the K.* names register on Excel web.
       - name: every Caddy site serves the Excel add-in headers
         run: python -m unittest -v tests.test_caddy_excel_addin
+      # konsolidat#302 (decided by Deepak Pai, 27 Nov 2026): the Measure
+      # ytd_net_amount is cumulative_balance; the workbook generator and the
+      # shipped workbook name the new one. The dbt column keeps its name.
+      - name: workbook generator and shipped workbook read cumulative_balance
+        run: python -m unittest -v tests.test_no_ytd_net_amount_measure
       # konsol#348 S3 (B1, QB1 b): the budget and variance models read no ERP
       # model or source; the budget enters through konsol's two tables only.
       - name: budget and variance models read no ERP
