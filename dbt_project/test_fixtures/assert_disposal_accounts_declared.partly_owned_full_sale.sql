@@ -1,10 +1,10 @@
 -- gate: build +gold_business_disposal_journal assert_disposal_accounts_declared assert_acquired_balances_complete assert_disposal_has_balances assert_consolidation_group_root_unique
--- gate: expect assert_disposal_accounts_declared flag 1
--- Must-flag fixture (konsol#117 pair 2 review, finding 2): business_disposal.sql, but ZZS is held at 70% (ownership_pct 70)
--- and the group sells that whole holding (share_disposed_pct 70, retained 0: what konsol requires, Share Disposed = the
--- current holding). The disposal of a partly owned subsidiary is refused, by name: the disposal journal derecognises the
--- deal's opening NCI only (not the attribution layer's) and recycles the whole CTA, not the parent's share (IAS 21.48B).
--- Reason: disposal of a partly owned subsidiary, a partial disposal or a retained interest is not implemented (konsolidat#310).
+-- gate: expect assert_disposal_accounts_declared pass
+-- konsolidat#310 Q3 B (decided 22 Nov 2026 by Deepak Pai), task K1.3. Was the .partly_owned must-flag fixture (konsol#117 pair 2
+-- review, finding 2): business_disposal.sql, but ZZS is held at 70% (ownership_pct 70) and the group sells that whole holding
+-- (share_disposed_pct 70, retained 0: what konsol requires, Share Disposed = the current holding). Since K1.2 the disposal
+-- journal derecognises the cumulative NCI and recycles the group's share of the CTA (carried_amounts()), so a FULL sale of the
+-- group's whole holding is no longer refused. The root declares nci_account ZZ3400, so nothing is flagged.
 --
 ALTER TABLE epm_raw.trial_balance_submission_control ADD COLUMN IF NOT EXISTS amount_basis String DEFAULT '';
 ALTER TABLE epm_staging.main_accounts ADD COLUMN IF NOT EXISTS is_retained_earnings UInt8 DEFAULT 0;
