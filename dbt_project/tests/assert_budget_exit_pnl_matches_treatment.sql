@@ -1,0 +1,146 @@
+-- konsol#552 step 1, D8 (decided 18 Nov 2026 by Deepak Pai, option C; build question Q3 a taken under the standing
+-- rule, 5 Dec 2026, which Deepak may override): under 'Follow ownership' the exit period's P&L of an exiting
+-- entity follows the group root's partial_period_treatment, the same as line 105 of the actuals disposal journal
+-- (gold_business_disposal_journal, post_disposal_pnl_lines).
+-- Severity ERROR (the dbt default): a P&L that keeps the days after the entity left the group is a wrong
+-- consolidated figure.
+--
+-- Scope. Every exit event (G, E, P) of gold_budget_ownership_exits whose method before is 'full' or
+-- 'proportional', in a group whose root row (data_area_id = '') declares budget_exit_treatment exactly
+-- 'Follow ownership', with an end_date that falls inside P before P's last day (a mid-period exit; an exit on a
+-- period's last day removes no days). P's span is the declared Regular period (epm_staging.fiscal_periods). Each
+-- (scenario, cycle, layer) the budget holds E in at P whose Cycle's fiscal year is P's year is its own consolidation.
+--
+-- The rule, per P&L account (silver_main_accounts.is_pnl = 1) of E: the amount in P, summed over EVERY layer of
+-- gold_fully_consolidated_budget, must equal the entity layer's amount in P (gold_consolidated_budget_tb,
+-- group_amount) times keep, within materiality_floor():
+--   'Pro-rate by days'   keep = 1 - f, f = partial_period_removed_fraction('disposal', end_date, P start, P end)
+--                        = the days after end_date / the days of P (the end_date day stays with the group);
+--   'Whole period'       keep = 1 (the disposal journal posts no line 105);
+--   'Stub trial balance' keep = 1: there is no budget stub, so a stub is the whole period, BY DECISION (Q3 a). The
+--                        disposal journal also posts no line 105 for it (the uploaded period is the stub, unscaled).
+-- An undeclared treatment is a build ERROR in the model (Q3 a), not checked here. The root's exit_gain_loss_account
+-- and disposal_gain_loss_account are excluded from both sides: they carry the balancing figure, not the entity's P&L.
+-- Dimension slices are summed per account.
+--
+-- Fixtures: the same entity in three groups of treatment. Group ZZXG (USD); root: nci_account ZZ3500,
+-- exit_gain_loss_account ZZ4960, disposal_gain_loss_account ZZ4970, budget_exit_treatment 'Follow ownership'.
+-- Entity (EUR), full 100% from 2020-01-01, end_date 2026-02-14: P = FY2026 P2 (1-28 Feb, 28 days). Days after
+-- end_date: dateDiff('day', 14 Feb, 28 Feb) = 14, so f = 14 / 28 = 0.5. Cycle ZZ-CY-X1, layer base. Rate Set ZZBUD,
+-- EUR->USD Closing / Average: P1 1.10 / 1.10, P2 1.20 / 1.15.
+-- Budget (EUR): P1 ZZ1000 +500, ZZ4000 -400 (L = +100); P2 ZZ1000 +100, ZZ2000 -50, ZZ4000 -100, ZZ5000 +50.
+-- The entity layer's P&L in P2 (USD, average 1.15): ZZ4000 -115.00 | ZZ5000 +57.50.
+--   .pro_rate     ZZXP, root 'Pro-rate by days':  expected ZZ4000 -57.50 | ZZ5000 +28.75 (keep 0.5).
+--   .whole_period ZZXW, root 'Whole period':       expected ZZ4000 -115.00 | ZZ5000 +57.50.
+--   .stub         ZZXS, root 'Stub trial balance': expected ZZ4000 -115.00 | ZZ5000 +57.50 (whole period, by decision).
+-- Red before D9 (the model posts no line 105): .pro_rate flags 2 rows (ZZ4000 and ZZ5000, each 57.50 / 28.75 too
+-- much); .whole_period and .stub pass already and must keep passing.
+-- Lines D9 must post for .pro_rate (ownership_exit layer, P2, USD, dimensions blank), the budget twin of line 105:
+--   line 105  ZZ4000 +57.50 (= -(-115.00 x 0.5)) | ZZ5000 -28.75 (= -(57.50 x 0.5)), one per account and slice;
+--   line 199  ZZ4960 +468.75: the balancing line is minus the sum of the others. Line 0 ZZ1000 -720 | ZZ2000 +60 |
+--   UNBALANCED +110 | CTA +52.50 sums -497.50 and the 105 lines +28.75, so 199 = +468.75 (not the +497.50 of a
+--   whole-period exit).
+with policy as (
+    select consolidation_group,
+        any(budget_exit_treatment) as budget_exit_treatment,
+        any(partial_period_treatment) as partial_period_treatment,
+        any(exit_gain_loss_account) as exit_account,
+        any(disposal_gain_loss_account) as disposal_account
+    from {{ source('epm_gold', 'consolidation_groups') }}
+    where data_area_id = ''
+    group by consolidation_group
+),
+
+periods as (
+    select toUInt16(fiscal_year) as fiscal_year, toUInt16(fiscal_period) as fiscal_period,
+        min(start_date) as period_start, max(end_date) as period_end
+    from {{ source('epm_staging', 'fiscal_periods') }}
+    where period_type = 'Regular'
+    group by fiscal_year, fiscal_period
+),
+
+{# a mid-period exit: end_date inside P, before P's last day. keep is what is left of P's P&L #}
+exits as (
+    select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
+        toUInt16(x.fiscal_year) as exit_year, toUInt16(x.fiscal_period) as exit_period,
+        p.partial_period_treatment as treatment, p.exit_account as exit_account, p.disposal_account as disposal_account,
+        if(p.partial_period_treatment = 'Pro-rate by days',
+           1 - {{ partial_period_removed_fraction('disposal', 'x.end_date', 'pe.period_start', 'pe.period_end') }},
+           toFloat64(1)) as keep
+    from {{ ref('gold_budget_ownership_exits') }} as x
+    inner join policy as p
+        on p.consolidation_group = x.consolidation_group
+    inner join periods as pe
+        on pe.fiscal_year = toUInt16(x.fiscal_year) and pe.fiscal_period = toUInt16(x.fiscal_period)
+    where p.budget_exit_treatment = 'Follow ownership'
+      and x.method_before in ('full', 'proportional')
+      and x.end_date is not null
+      and x.end_date >= pe.period_start and x.end_date < pe.period_end
+),
+
+{# the consolidations the budget holds E in at P, with the Cycle's fiscal year = P's year #}
+scope as (
+    select distinct x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
+        x.exit_year as exit_year, x.exit_period as exit_period,
+        b.scenario_id as scenario_id, b.cycle as cycle, b.layer as layer,
+        x.treatment as treatment, x.exit_account as exit_account, x.disposal_account as disposal_account, x.keep as keep
+    from exits as x
+    inner join {{ ref('gold_consolidated_budget_tb') }} as b
+        on b.consolidation_group = x.consolidation_group and b.data_area_id = x.data_area_id
+        and toUInt16(b.fiscal_year) = x.exit_year and toUInt16(b.fiscal_period) = x.exit_period
+    inner join {{ source('epm_staging', 'budget_cycles') }} as bc
+        on bc.name = b.cycle and toUInt16(bc.fiscal_year) = x.exit_year
+),
+
+pnl_accounts as (
+    select main_account_id
+    from {{ ref('silver_main_accounts') }}
+    group by main_account_id
+    having max(is_pnl) = 1
+),
+
+{# what the treatment says: the entity layer's P&L in P x keep #}
+expected as (
+    select s.consolidation_group as consolidation_group, s.data_area_id as data_area_id,
+        s.exit_year as exit_year, s.exit_period as exit_period, s.scenario_id as scenario_id, s.cycle as cycle,
+        s.layer as layer, s.treatment as treatment, b.main_account as main_account,
+        sum(toFloat64(b.group_amount)) * any(s.keep) as expected_amount, toFloat64(0) as actual_amount
+    from scope as s
+    inner join {{ ref('gold_consolidated_budget_tb') }} as b
+        on b.consolidation_group = s.consolidation_group and b.data_area_id = s.data_area_id
+        and toUInt16(b.fiscal_year) = s.exit_year and toUInt16(b.fiscal_period) = s.exit_period
+        and b.scenario_id = s.scenario_id and b.cycle = s.cycle and b.layer = s.layer
+    where b.is_pnl = 1 and b.main_account != s.exit_account and b.main_account != s.disposal_account
+    group by s.consolidation_group, s.data_area_id, s.exit_year, s.exit_period, s.scenario_id, s.cycle, s.layer,
+        s.treatment, b.main_account
+),
+
+{# what the FCB holds: every layer, E's P&L accounts, P #}
+actual as (
+    select s.consolidation_group as consolidation_group, s.data_area_id as data_area_id,
+        s.exit_year as exit_year, s.exit_period as exit_period, s.scenario_id as scenario_id, s.cycle as cycle,
+        s.layer as layer, s.treatment as treatment, f.main_account as main_account,
+        toFloat64(0) as expected_amount, sum(toFloat64(f.amount)) as actual_amount
+    from scope as s
+    inner join {{ ref('gold_fully_consolidated_budget') }} as f
+        on f.consolidation_group = s.consolidation_group and f.data_area_id = s.data_area_id
+        and toUInt16(f.fiscal_year) = s.exit_year and toUInt16(f.fiscal_period) = s.exit_period
+        and f.scenario_id = s.scenario_id and f.cycle = s.cycle and f.layer = s.layer
+    where f.main_account in (select main_account_id from pnl_accounts)
+      and f.main_account != s.exit_account and f.main_account != s.disposal_account
+    group by s.consolidation_group, s.data_area_id, s.exit_year, s.exit_period, s.scenario_id, s.cycle, s.layer,
+        s.treatment, f.main_account
+),
+
+both_sides as (
+    select * from expected
+    union all
+    select * from actual
+)
+
+select 'exit-period P&L does not follow the treatment' as check_name,
+    consolidation_group, data_area_id as exited_entity, exit_year, exit_period, scenario_id, cycle, layer,
+    treatment, main_account, sum(expected_amount) as expected_amount, sum(actual_amount) as actual_amount
+from both_sides
+group by consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle, layer, treatment, main_account
+having abs(sum(actual_amount) - sum(expected_amount)) > {{ materiality_floor() }}
