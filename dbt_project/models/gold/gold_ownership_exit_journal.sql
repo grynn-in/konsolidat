@@ -287,7 +287,7 @@ reversal_lines as (
         line_no,
         account_role
     from carried
-    where abs(carried_amount) > {{ materiality_floor() }}
+    where abs(carried_amount) > {{ materiality_floor('consolidation_group') }}
 ),
 
 {# line (199): the counterpart of every other line. Its own alias, so no WHERE re-expands an aggregate. #}
@@ -344,7 +344,7 @@ journal as (
     from balancing as b
     left join chart as ch
         on ch.main_account_id = b.exit_gain_loss_account
-    where abs(b.balancing_amount) > {{ materiality_floor() }}
+    where abs(b.balancing_amount) > {{ materiality_floor('b.consolidation_group') }}
 )
 
 select

@@ -310,7 +310,7 @@ disposals as (
       and d.deal not in (select deal from unrated_proceeds)
       and (
             coalesce(lc.n_lines, 0) > 0
-            or abs(d.header_proceeds) <= {{ materiality_floor() }}
+            or abs(d.header_proceeds) <= {{ currency_materiality_floor('d.proceeds_currency') }}
             or d.proceeds_currency = d.reporting_currency
             or (d.proceeds_currency, d.reporting_currency, d.rate_year, d.rate_period) in (
                 select from_currency, to_currency, fiscal_year, fiscal_period from closing_rates
@@ -383,7 +383,7 @@ header_proceeds_rated as (
     inner join disposal_rates as r
         on r.deal = d.deal
         and r.from_currency = d.proceeds_currency
-    where abs(d.header_proceeds) > {{ materiality_floor() }}
+    where abs(d.header_proceeds) > {{ currency_materiality_floor('d.proceeds_currency') }}
 ),
 
 {# lines (1), (2), (4): what the entity's acquisition journal(s) booked in
@@ -477,7 +477,7 @@ derecognised_lines as (
         on d.deal = cb.deal
     inner join disposal_entity_rate as er
         on er.deal = cb.deal
-    where abs(cb.local_balance * er.entity_rate) > {{ materiality_floor() }}
+    where abs(cb.local_balance * er.entity_rate) > {{ materiality_floor('d.consolidation_group') }}
 ),
 
 {# one row per disposal with every fixed figure, joined BEFORE the ARRAY
@@ -530,7 +530,7 @@ fixed_raw as (
         [toUInt16(101), toUInt16(102), toUInt16(103), toUInt16(104)] as line_no,
         ['goodwill', 'fva', 'cta', 'nci'] as account_role,
         ['Goodwill derecognised on disposal', 'Fair value adjustments derecognised on disposal', 'CTA recycled on disposal', 'Non-controlling interest derecognised on disposal'] as default_name
-    where abs(line_amount) > {{ materiality_floor() }}
+    where abs(line_amount) > {{ materiality_floor('consolidation_group') }}
 ),
 
 {# line (5): one line per proceeds row, or the header figure when the
@@ -552,7 +552,7 @@ proceeds_raw as (
     from proceeds_lines as pl
     inner join disposals as d
         on d.deal = pl.deal
-    where abs(pl.amount) > {{ materiality_floor() }}
+    where abs(pl.amount) > {{ materiality_floor('d.consolidation_group') }}
 
     union all
 
@@ -575,7 +575,7 @@ proceeds_raw as (
     left join proceeds_line_count as pc
         on pc.deal = d.deal
     where coalesce(pc.n_lines, 0) = 0
-      and abs(hp.amount) > {{ materiality_floor() }}
+      and abs(hp.amount) > {{ materiality_floor('d.consolidation_group') }}
 ),
 
 {# chart names for the declared accounts; the default name when the chart
@@ -660,7 +660,7 @@ post_disposal_pnl_lines as (
         and p.fiscal_period = d.fiscal_period
     where d.partial_period_treatment = 'Pro-rate by days'
       and d.disposal_date < d.period_end
-      and abs(p.group_amount * {{ partial_period_removed_fraction('disposal', 'd.disposal_date', 'd.period_start', 'd.period_end') }}) > {{ materiality_floor() }}
+      and abs(p.group_amount * {{ partial_period_removed_fraction('disposal', 'd.disposal_date', 'd.period_start', 'd.period_end') }}) > {{ materiality_floor('d.consolidation_group') }}
 ),
 
 other_lines as (
@@ -700,7 +700,7 @@ gain_loss_lines as (
         on d.deal = b.deal
     left join chart as ch
         on ch.main_account_id = d.gain_loss_account
-    where abs(b.balancing_amount) > {{ materiality_floor() }}
+    where abs(b.balancing_amount) > {{ materiality_floor('d.consolidation_group') }}
 ),
 
 journal as (

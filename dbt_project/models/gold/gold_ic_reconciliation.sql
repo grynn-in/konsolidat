@@ -30,7 +30,9 @@
      full-method side (an equity-method side is not in the pair set at all).
    - Decision 13: one intercompany-difference account per group, and each
      difference is labelled by cause (difference_cause). The rule:
-       * 'none'    when |difference| < materiality_floor();
+       * 'none'    when |difference| < materiality_floor(consolidation_group), the group's floor
+                   (konsolidat#209 option B: declared on the root, else half the reporting
+                   currency's minor unit);
        * 'fx'      when the sides' functional currencies differ. A trial
                    balance carries no transaction currency or booking rate, so
                    such a difference cannot be shown to be a booking error;
@@ -415,8 +417,8 @@ select
     group_b as group_balance_b,
     {# retained for compatibility: since pair 2 the group view holds every full-method side at 100%,
        so share_a = share_b = 1.0 and group_balance_* = balance_* #}
-    if(abs(translated_a) >= {{ materiality_floor() }}, group_a / translated_a, 1.0) as share_a,
-    if(abs(translated_b) >= {{ materiality_floor() }}, group_b / translated_b, 1.0) as share_b,
+    if(abs(translated_a) >= {{ materiality_floor('consolidation_group') }}, group_a / translated_a, 1.0) as share_a,
+    if(abs(translated_b) >= {{ materiality_floor('consolidation_group') }}, group_b / translated_b, 1.0) as share_b,
     {# offsetting sides only: two debits (or two credits) match nothing #}
     if(translated_a * translated_b < 0, least(abs(translated_a), abs(translated_b)), 0) as matched_amount,
     translated_a + translated_b as difference,
@@ -426,9 +428,12 @@ select
     translated_a - sign(translated_a) * matched_amount as residual_a,
     translated_b - sign(translated_b) * matched_amount as residual_b,
     multiIf(
-        abs(translated_a + translated_b) < {{ materiality_floor() }}, 'none',
+        abs(translated_a + translated_b) < {{ materiality_floor('consolidation_group') }}, 'none',
         currency_a != currency_b, 'fx',
-        abs(local_a + local_b) >= {{ materiality_floor() }}, 'booking',
+        {# both sides are in ONE functional currency here (the fx branch above took the
+           rest), so the local sum is judged at that currency's half minor unit, not the
+           group's reporting-currency floor (konsolidat#209 option B) #}
+        abs(local_a + local_b) >= {{ currency_materiality_floor('currency_a') }}, 'booking',
         'fx'
     ) as difference_cause,
     ic_difference_account,

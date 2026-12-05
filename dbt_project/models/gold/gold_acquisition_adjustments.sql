@@ -113,7 +113,7 @@ pnl_lines as (
     where ctb.main_account in (select main_account_id from pnl_accounts)
     group by m.consolidation_group, m.data_area_id, m.fiscal_year, m.fiscal_period, ctb.main_account,
              ctb.partner_data_area_id{{ dim_group_by(prefix='ctb.', leading=true) }}
-    having abs(adjustment_amount) > {{ materiality_floor() }}
+    having abs(adjustment_amount) > {{ materiality_floor('m.consolidation_group') }}
 ),
 
 {# the balancing line: the chart's single retained-earnings account, '' when it flags none or several (#316) #}
