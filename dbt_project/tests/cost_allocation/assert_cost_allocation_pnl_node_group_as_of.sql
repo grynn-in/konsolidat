@@ -1,5 +1,5 @@
 {# konsol#657 review (MINOR 1): a group node of the allocated P&L rollup holds its leaves AS THE TREE STOOD in
-   each period. On the fixture pnl_node_group_move.sql (hierarchy ZZH_MV over dim_cost_center, scenario ZZSC,
+   each period. On the fixture pnl_node_group_move.sql (hierarchy ZZH_MV over the fixture's dimension, scenario ZZSC,
    entity ZZE1, account ZZ6000, currency ZZC): leaf ZZ_ML sits under group ZZ_MG1 to 2026-06-30 and under
    ZZ_MG2 from 2026-07-01, both under ZZ_MROOT; the fact holds after 100 in FY2026 P6 and 200 in P7. So:
      P6: ZZ_ML 100, ZZ_MG1 100, ZZ_MROOT 100, and no ZZ_MG2 row;
@@ -21,7 +21,6 @@ with actual as (
         toUInt8(1) as hit
     from {{ ref('gold_cost_allocation_pnl_at_hierarchy_node') }}
     where hierarchy_name = 'ZZH_MV'
-      and hierarchy_dimension = 'dim_cost_center'
       and scenario_id = 'ZZSC'
       and data_area_id = 'ZZE1'
       and main_account = 'ZZ6000'
