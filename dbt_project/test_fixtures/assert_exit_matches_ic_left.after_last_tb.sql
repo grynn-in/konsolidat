@@ -83,11 +83,11 @@ INSERT INTO epm_gold.currencies
 VALUES
   ('EUR', 'Euro', 'E', 2);
 INSERT INTO epm_gold.consolidation_groups
-  (consolidation_group, data_area_id, entity_name, reporting_currency, ic_difference_account, ic_difference_tolerance, nci_account, exit_gain_loss_account)
+  (consolidation_group, data_area_id, entity_name, reporting_currency, ic_difference_account, ic_difference_tolerance, nci_account, exit_gain_loss_account, partial_period_treatment)
 VALUES
-  ('ZZXG', '', 'ZZ Group', 'EUR', 'ZZ5900', 0, '', 'ZZ4960'),
-  ('ZZXG', 'ZZXA', 'ZZ Held', 'EUR', '', 0, '', ''),
-  ('ZZXG', 'ZZXE', 'ZZ Exited', 'EUR', '', 0, '', '');
+  ('ZZXG', '', 'ZZ Group', 'EUR', 'ZZ5900', 0, '', 'ZZ4960', 'Whole period'),
+  ('ZZXG', 'ZZXA', 'ZZ Held', 'EUR', '', 0, '', '', ''),
+  ('ZZXG', 'ZZXE', 'ZZ Exited', 'EUR', '', 0, '', '', '');
 INSERT INTO epm_staging.consolidation_ancestry
   (consolidation_group, data_area_id, link_group, link_data_area_id, link_depth, depth, path, path_id, link_owner_group, link_owner_data_area_id)
 VALUES
