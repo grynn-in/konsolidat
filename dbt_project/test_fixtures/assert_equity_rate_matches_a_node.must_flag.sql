@@ -19,6 +19,10 @@ INSERT INTO epm_gold.consolidation_groups (consolidation_group, data_area_id, en
 ('ZZGRP', '', 'ZZ Group', 'USD'),
 ('ZZGRP', 'ZZOP', 'ZZ Operating', 'USD');
 
+-- konsol#348 S4-Q7 (a): the one Rate Set flagged Is Actuals (tests/test_rate_sets_ddl.py requires
+-- every fixture that seeds a rate to seed exactly one). The node check reads every set.
+INSERT INTO epm_staging.rate_sets (rate_set, label, is_actuals) VALUES ('ZZACT', 'ZZ actuals', 1);
+
 -- The live rate table may predate konsol#374's to_currency and konsol#348's rate_set:
 -- add them to the scratch clone first.
 ALTER TABLE epm_staging.historical_equity_rates ADD COLUMN IF NOT EXISTS to_currency LowCardinality(String);
