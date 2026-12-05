@@ -449,6 +449,47 @@ models:
         data_type: Array(String)
         description: "The runs whose lines touch the row, sorted; [] when none"
 
+  - name: gold_cost_allocation_pnl_fact
+    description: >
+      The allocated P&L in the shape K.EPM reads (konsol#269 option E, stage C): a view
+      over gold_cost_allocation_pnl, the same rows, with the table's member moved onto
+      one column per budget dimension (get_budget_dimensions()), named after the
+      dimension and typed Nullable(String): the row's own allocation_dimension carries
+      the member ('' = Unassigned stays ''), every other dimension column is NULL, and a
+      slice on a dimension the site has not declared In Budget has NULL on all of them.
+      With zero budget dimensions the view has no dimension column. The dimension
+      columns are the site's, so this contract is not enforced; the fixed columns below
+      are the table's, and assert_cost_allocation_pnl_fact_matches_table holds the view
+      to the table row for row. One row set per allocation dimension, each the whole
+      booked P&L of its slice: assert_cost_allocation_pnl_one_dimension_per_slice
+      (warn) names a (scenario, entity, year) allocated on more than one, where a read
+      naming no dimension counts booked twice. Read by konsol's allocated_pnl Dataset
+      (K.EPM: booked_amount, allocated_amount, after_amount). Domain allocation, an
+      isolated scope.
+    columns:
+      - name: scenario_id
+        description: "As gold_cost_allocation_pnl"
+      - name: data_area_id
+        description: "The entity, as gold_cost_allocation_pnl"
+      - name: fiscal_year
+        description: "UInt16, as gold_cost_allocation_pnl"
+      - name: fiscal_period
+        description: "UInt8, as gold_cost_allocation_pnl"
+      - name: main_account
+        description: "As gold_cost_allocation_pnl"
+      - name: currency
+        description: "As gold_cost_allocation_pnl"
+      - name: allocation_dimension
+        description: "The dimension the slice's runs allocate on; the dimension column of that name carries the member"
+      - name: runs
+        description: "Array(String), as gold_cost_allocation_pnl"
+      - name: booked
+        description: "Decimal(38, 16), as gold_cost_allocation_pnl"
+      - name: allocated
+        description: "Decimal(38, 16), as gold_cost_allocation_pnl"
+      - name: after
+        description: "Decimal(38, 16), as gold_cost_allocation_pnl"
+
   - name: gold_cost_allocation_absorption
     description: >
       Absorption variance per Declared Rate sender (konsol#269 2b-2 W6; Q5 A): one row

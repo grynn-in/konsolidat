@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **245** |
-| carrying their reasoning | 221 |
-| citing the issue that caused them | 219 |
-| severity `warn` (reports, does not stop a build) | 31 |
-| severity `error` (stops the build, and its children) | 214 |
+| assertions | **247** |
+| carrying their reasoning | 223 |
+| citing the issue that caused them | 221 |
+| severity `warn` (reports, does not stop a build) | 32 |
+| severity `error` (stops the build, and its children) | 215 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 46
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 48
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
@@ -1366,6 +1366,14 @@ Conservation and line coverage hold for any model that sums the right columns; o
 
 <sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_expected_values.sql` · konsol#111 konsol#269 konsolidat#361</sub>
 
+### `cost_allocation_pnl_fact_matches_table`
+
+**The allocated P&L fact is its table, row for row (konsol#269 option E, stage C).**
+
+gold_cost_allocation_pnl_fact is the K.EPM shape of gold_cost_allocation_pnl: the same key, currency, amounts and runs, with the table's `member` moved onto one column per budget dimension, the row's own allocation_dimension, and NULL on every other dimension column. So the fact must hold exactly the table's rows, with own_member    the fact's column named by allocation_dimension = the table's member ('' = Unassigned stays ''); NULL on both sides when the dimension is not a budget dimension of the site; members_set   the number of dimension columns that are not NULL: 1 when the dimension is declared, 0 when it is not. A member written on a second column, or on the wrong one, changes it. Rows returned are violations: imbalance +1 is a table row the fact lacks (or holds with a different value), -1 a fact row the table does not hold; a wrong value shows as one of each. UNION ALL + GROUP BY multiset diff over the whole row, never EXCEPT: ClickHouse's analyzer prunes the compared columns of an EXCEPT under count() (konsolidat#361); and no join (join_use_nulls=0 would fill a missing side with 0 and hide it). The dimension columns are rendered from get_budget_dimensions(), so no dimension is named here; with none declared both sides carry NULL and 0, and the test still compiles.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_fact_matches_table.sql` · konsol#269 konsolidat#361</sub>
+
 ### `cost_allocation_pnl_matches_lines`
 
 **The allocated P&L carries every allocation line, once (konsol#269 option E, stage B).**
@@ -1373,6 +1381,14 @@ Conservation and line coverage hold for any model that sums the right columns; o
 Per (scenario, entity, year, period, allocation dimension, member, account), `allocated` in gold_cost_allocation_pnl is the sum of gold_cost_allocation.amount on the same key (live and frozen lines, every approved run), and `runs` is the sorted set of runs whose lines touch the key. So a line on an account outside the model's scope, a line counted twice, a run left out of `runs`, or a key the model holds twice (its grain) is named here. Rows returned are violations, the two sides side by side: model_allocated != line_amount   the amounts differ (0 on the model side: the key is missing from the model); model_runs != line_runs          the run list differs; model_rows > 1                   the key is held twice (the model's grain). UNION ALL + GROUP BY multiset diff, never EXCEPT: ClickHouse's analyzer prunes the compared columns of an EXCEPT under count() (konsolidat#361), and a LEFT JOIN would fill a missing side with 0 (join_use_nulls=0) and hide it. Exact comparison: both tables carry Decimal(38,16).
 
 <sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_matches_lines.sql` · konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_pnl_one_dimension_per_slice`
+
+**A (scenario, entity, year) is allocated on one dimension (konsol#269 option E, stage C).**
+
+gold_cost_allocation_pnl_fact holds one row set per allocation dimension, each carrying the whole booked P&L of the slice projected onto that dimension (booked IT 1,000 on the cost centre rows, and the same 1,000 again on the department rows). A K.EPM read that names no dimension sums every row set, so where a year's runs allocate on two dimensions it counts booked twice. This names each such (scenario, entity, year) with its dimensions and the booked total the fact would report, so the Dataset's owner can mark one dimension required (konsol's Dataset Dimension `required`) or split the scenario. Severity warn: the fact is right, the read needs a dimension; nothing is wrong in the data, so a build is not failed.
+
+<sub>`warn` · `tests/cost_allocation/assert_cost_allocation_pnl_one_dimension_per_slice.sql` · konsol#269</sub>
 
 ### `cost_allocation_pnl_year_to_date`
 
