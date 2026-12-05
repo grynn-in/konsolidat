@@ -609,7 +609,9 @@ exit_prorations as (
         x.exit_year as exit_year,
         x.exit_period as exit_period,
         x.balancing_account as balancing_account,
-        {{ partial_period_removed_fraction('disposal', 'x.exit_date', 'sp.span_start', 'sp.span_end') }} as removed_fraction
+        {# exit_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps line 105's amount, and so the
+           amount column of this model, a plain Float64 (the type on main) #}
+        {{ partial_period_removed_fraction('disposal', 'assumeNotNull(x.exit_date)', 'sp.span_start', 'sp.span_end') }} as removed_fraction
     from budget_posting_exits as x
     inner join exit_period_spans as sp
         on sp.span_year = x.exit_year
