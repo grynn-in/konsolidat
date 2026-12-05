@@ -13,10 +13,10 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **239** |
+| assertions | **240** |
 | carrying their reasoning | 215 |
-| citing the issue that caused them | 213 |
-| severity `warn` (reports, does not stop a build) | 30 |
+| citing the issue that caused them | 214 |
+| severity `warn` (reports, does not stop a build) | 31 |
 | severity `error` (stops the build, and its children) | 209 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 43
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 44
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 27
@@ -1221,6 +1221,10 @@ konsol's intake refuses an Annual Input and a manual Budget Entry line on the sa
 A budget belongs to a period the calendar declares (epm_staging.fiscal_periods, period_type 'Regular'). A line in a Closing, Opening or Adjustment period, or in a period the calendar does not declare, has no window to be judged against: the hierarchy-node models inner-join the declared periods, so such a line would drop out of the node reports unnamed. This test names it. Checked on the raw lines (epm_raw.budget_entries) and on the fact (gold_spread_budget). One row per (source, scenario, entity, year, period). Error severity: the budget would be wrong. Fixtures: dbt_project/test_fixtures/assert_budget_period_declared*.sql.
 
 <sub>`error` · `tests/assert_budget_period_declared.sql` · konsol#348</sub>
+
+### `budget_rows_after_exit_named`
+
+<sub>`warn` · `tests/assert_budget_rows_after_exit_named.sql` · konsol#552</sub>
 
 ### `budget_ytd_hand_table`
 
