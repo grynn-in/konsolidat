@@ -28,6 +28,12 @@
 -- (the old rule expected +50, the whole CTA, and a 70% subsidiary would have recycled the NCI's share too).
 -- A disposal whose journal has no cta line recycles 0, so a non-zero group share names it here too.
 -- Fixtures: .group_share (passes, +35) and .whole_cta.must_flag (a journal that recycled the whole +50).
+--
+-- PR #424 review finding 1: the CTA is summed from the journal's own lower bound, the macro
+-- disposal_window_starts() (the period after the previous Business Disposal of the entity in the group, or the first
+-- period out of its latest exit): what an earlier disposal or exit recycled is not owed again. A disposal after a
+-- re-entry owes the CTA of the current holding only. Fixtures assert_disposal_hand_table.reentry_after_disposal and
+-- .reentry_after_exit expect this test to pass (CTA +40 each, not +80).
 with disposal_period as (
     select
         bd.name as deal,
@@ -46,10 +52,13 @@ disposals as (
         bd.disposed_entity as data_area_id,
         bd.disposal_date as disposal_date,
         dp.fiscal_year as fiscal_year,
-        dp.fiscal_period as fiscal_period
+        dp.fiscal_period as fiscal_period,
+        w.from_ord as from_ord
     from {{ source('epm_staging', 'business_disposals') }} as bd
     inner join disposal_period as dp
         on dp.deal = bd.name
+    inner join {{ disposal_window_starts() }} as w
+        on w.deal = bd.name
 ),
 
 accumulated_cta as (
@@ -61,6 +70,7 @@ accumulated_cta as (
         on d.consolidation_group = fx.consolidation_group
         and d.data_area_id = fx.data_area_id
     where (toUInt16(fx.fiscal_year), toUInt16(fx.fiscal_period)) <= (d.fiscal_year, d.fiscal_period)
+      and toUInt32(fx.fiscal_year) * 1000 + toUInt32(fx.fiscal_period) >= d.from_ord
     group by d.deal
 ),
 
@@ -74,6 +84,7 @@ attribution_cta as (
         and d.data_area_id = n.data_area_id
     where n.account_role = 'cta'
       and (toUInt16(n.fiscal_year), toUInt16(n.fiscal_period)) <= (d.fiscal_year, d.fiscal_period)
+      and toUInt32(n.fiscal_year) * 1000 + toUInt32(n.fiscal_period) >= d.from_ord
     group by d.deal
 ),
 

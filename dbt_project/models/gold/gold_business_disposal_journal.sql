@@ -80,6 +80,23 @@
                         assets + goodwill + FVA - NCI) + the group's CTA
                         recycled.
 
+   The window (PR #424 review finding 1): lines (0) to (4) sum what was carried from the first period after the
+   previous derecognition of (G, E), a Business Disposal or a bare exit (macro disposal_window_starts()), so a
+   disposal after a re-entry reverses the current holding only. Before, every period from the first was read and a
+   second disposal reversed the first holding again.
+
+   Known gap, konsolidat#371 (X25; PR #424 review finding 3): the core does not re-translate the opening balance an
+   acquisition's line (0) brings in (consolidation_core: the retranslation base is the in-group movements only). For a
+   foreign subsidiary acquired with trial-balance history, line (0) here and line (3) are each misstated by
+   OB x (C(disposal) - C(acquisition)), in opposite directions, so the gain or loss is right.
+   assert_disposal_hand_table.opening_balance_rate_change pins the current values and the correct ones.
+
+   Not derecognised (PR #424 review finding 2): the opening NCI of a LEGACY partly owned subsidiary, one owned before
+   the first trial balance with no Business Combination in the group. That NCI is a topside line
+   (gold_nci_attribution_journal's header) that line (4) does not read, and its pre-TB minority CTA sits in the 100%
+   CTA plug. assert_disposal_accounts_declared refuses such a disposal by name (field business_combination), and
+   assert_nci_derecognised_on_disposal (ERROR) checks that no NCI is left on the entity after any disposal.
+
    Not here: the parent's own investment line. The acquisition journal's Cr
    investment_account eliminated the parent's carrying amount against the
    acquired equity; what the parent books in its own ledger on the sale is
@@ -387,7 +404,11 @@ header_proceeds_rated as (
 {# lines (0) and (101)-(104): what the group carries for the entity through the disposal period, read from
    carried_amounts() (konsolidat#310 Q3 B, decided 22 Nov 2026 by Deepak Pai: one rule, shared with
    gold_ownership_exit_journal; rejected A, fixing this journal in place, and C, a layer over the exit journal).
-   Every period up to AND including the disposal period, by tuple. The macro's goodwill reads the amortisation
+   Every period up to AND including the disposal period, by tuple, from the period disposal_window_starts() gives
+   (PR #424 review finding 1): the period after the previous Business Disposal of (G, E), or the first period out of
+   its latest exit, whichever is later. What an earlier disposal or exit journal reversed is not carried any more, so
+   a disposal after a re-entry reverses the current holding only; with no earlier one, all history. Fixtures
+   assert_disposal_hand_table.reentry_after_disposal and .reentry_after_exit. The macro's goodwill reads the amortisation
    journal through the disposal period; that journal stops before it (row J5b), so this is the amortisation
    posted BEFORE the disposal period, as before. EQ_INVEST is not read (include_equity_method=false): line 105
    of this journal is the post-disposal P&L. Each line is posted on the account its source posted to: the
@@ -405,7 +426,10 @@ carried as (
     inner join disposals as d
         on d.consolidation_group = s.consolidation_group
         and d.data_area_id = s.data_area_id
+    inner join {{ disposal_window_starts() }} as w
+        on w.deal = d.deal
     where (s.fiscal_year, s.fiscal_period) <= (d.fiscal_year, d.fiscal_period)
+      and toUInt32(s.fiscal_year) * 1000 + toUInt32(s.fiscal_period) >= w.from_ord
     group by d.deal, s.main_account, s.line_no, s.account_role
 ),
 
