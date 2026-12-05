@@ -13,10 +13,10 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **243** |
+| assertions | **244** |
 | carrying their reasoning | 218 |
-| citing the issue that caused them | 217 |
-| severity `warn` (reports, does not stop a build) | 31 |
+| citing the issue that caused them | 218 |
+| severity `warn` (reports, does not stop a build) | 32 |
 | severity `error` (stops the build, and its children) | 212 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 47
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 48
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 27
@@ -1202,7 +1202,7 @@ build question Q3 a taken under the standing rule, 5 Dec 2026, which Deepak may 
 
 **konsol#552 step 1.**
 
-Decision: Deepak Pai, 18 Nov 2026 C (budget_exit_treatment declared per group, no default; a build with an exit inside an approved Cycle's year and no declaration on the root is an ERROR, the pattern of partial_period_treatment). Build questions Q1, Q3, Q5, decided under the standing rule on 5 Dec 2026 (not Deepak's own picks). One row per group root that has an exit event in gold_budget_ownership_exits whose fiscal_year has an approved Budget Cycle (epm_staging.budget_cycles holds submitted Cycles only; any scenario, forecast rounds included, Q5 a), and where one of these holds. The first exit (lowest year, period, entity) that fails names the row: 1. budget_exit_treatment is not exactly 'Follow ownership': blank, 'As approved, scope line' (not built), a typo. 2. It is 'Follow ownership' but the account the exit needs is blank: exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal' exit. 3. (Q3) The exit is mid-period (end_date is not the last day of the exit period, declared_periods()) and the root's partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance. A root row that is missing reads as blank (join_use_nulls=0 fills the default), so it is flagged by rule 1. Fixtures: dbt_project/test_fixtures/assert_budget_exit_treatment_declared.must_flag.sql (flags 5) and assert_budget_exit_treatment_declared.sql (all declared, passes).
+Decision: Deepak Pai, 18 Nov 2026 C (budget_exit_treatment declared per group, no default; a build with an exit inside an approved Cycle's year and no declaration on the root is an ERROR, the pattern of partial_period_treatment). Build questions Q1, Q3, Q5, decided under the standing rule on 5 Dec 2026 (not Deepak's own picks). One row per group root that has an exit event in gold_budget_ownership_exits (method_before full or proportional: the budget exit layer posts only for those, so an equity-method associate leaving the group needs no declaration) whose fiscal_year has an approved Budget Cycle (epm_staging.budget_cycles holds submitted Cycles only; any scenario, forecast rounds included, Q5 a), and where one of these holds. The first exit (lowest year, period, entity) that fails names the row: 1. budget_exit_treatment is not exactly 'Follow ownership': blank, 'As approved, scope line' (not built), a typo. 2. It is 'Follow ownership' but the account the exit needs is blank: exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal' exit. 3. (Q3) The exit is mid-period (end_date is not the last day of the exit period, declared_periods()) and the root's partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance. A root row that is missing reads as blank (join_use_nulls=0 fills the default), so it is flagged by rule 1. Fixtures: dbt_project/test_fixtures/assert_budget_exit_treatment_declared.must_flag.sql (flags 5), assert_budget_exit_treatment_declared.sql (all declared, passes) and assert_budget_exit_treatment_declared.equity_associate.sql (an equity associate exits mid-period, nothing declared, passes).
 
 <sub>`error (default)` · `tests/assert_budget_exit_treatment_declared.sql` · konsol#552</sub>
 
@@ -1249,6 +1249,10 @@ A budget belongs to a period the calendar declares (epm_staging.fiscal_periods, 
 ### `budget_rows_after_exit_named`
 
 <sub>`warn` · `tests/assert_budget_rows_after_exit_named.sql` · konsol#552</sub>
+
+### `budget_step_to_equity_named`
+
+<sub>`warn` · `tests/assert_budget_step_to_equity_named.sql` · konsol#552 konsol#660</sub>
 
 ### `budget_ytd_hand_table`
 
