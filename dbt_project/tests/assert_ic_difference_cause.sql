@@ -32,7 +32,7 @@ rec as (
         multiIf(
             abs(r.difference) < {{ materiality_floor('r.consolidation_group') }}, 'none',
             r.currency_a != r.currency_b, 'fx',
-            abs(e.expected_local_a + e.expected_local_b) >= {{ currency_materiality_floor('r.currency_a') }}, 'booking',
+            abs(e.expected_local_a + e.expected_local_b) >= {{ currency_materiality_floor("if(r.currency_a != '', r.currency_a, r.currency_b)") }}, 'booking',
             'fx'
         ) as expected_cause
     from {{ ref('gold_ic_reconciliation') }} as r

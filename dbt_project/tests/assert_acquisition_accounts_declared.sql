@@ -249,10 +249,19 @@ deals as (
         coalesce(bf.fva_abs, 0.0) as balance_fva_abs,
         coalesce(c.n_costs, 0) as n_costs,
         coalesce(h.n_rows, 0) as n_history,
-        (select anyIf(main_account_id, is_retained_earnings = 1) from {{ ref('silver_main_accounts') }}) as retained_account
+        (select anyIf(main_account_id, is_retained_earnings = 1) from {{ ref('silver_main_accounts') }}) as retained_account,
+        {# konsolidat#209 option B: the group's floor, read through the relation rather than the throwing
+           lookup, because a deal whose group has no root row (has_root = 0) is exactly what this test names
+           and must not error. has_floor = 0 on a miss (join_use_nulls=0 reads 0 for the floor); a root with
+           no resolvable currency is refused by assert_materiality_floor_resolved, so the FVA and bargain rows
+           are judged only when the floor resolved. #}
+        toUInt8(mf.consolidation_group != '') as has_floor,
+        mf.effective_floor as group_floor
     from deals_base as d
     left join root as r
         on r.consolidation_group = d.consolidation_group
+    left join {{ group_materiality_floors() }} as mf
+        on mf.consolidation_group = d.consolidation_group
     left join balance_fva as bf
         on bf.parent = d.deal
     left join costs as c
@@ -300,9 +309,9 @@ checks as (
          has_root, has_root,
          toUInt8(has_root = 1 and goodwill_treatment = 'Amortise'), toUInt8(has_root = 1 and goodwill_treatment = 'Amortise'),
          toUInt8(has_root = 1 and total_consideration > 0.0), toUInt8(has_root = 1 and total_consideration > 0.0),
-         toUInt8(has_root = 1 and (abs(header_fva) > {{ materiality_floor('consolidation_group') }} or balance_fva_abs > {{ materiality_floor('consolidation_group') }})),
+         toUInt8(has_root = 1 and has_floor = 1 and (abs(header_fva) > group_floor or balance_fva_abs > group_floor)),
          toUInt8(has_root = 1 and share_acquired_pct < 100.0),
-         toUInt8(has_root = 1 and bargain_purchase = 'Recognise gain' and (header_goodwill < -{{ materiality_floor('consolidation_group') }} or header_bargain_gain > {{ materiality_floor('consolidation_group') }})),
+         toUInt8(has_root = 1 and has_floor = 1 and bargain_purchase = 'Recognise gain' and (header_goodwill < -group_floor or header_bargain_gain > group_floor)),
          toUInt8(has_root = 1 and n_costs > 0),
          toUInt8(has_root = 1 and n_costs > 0 and acquisition_costs_treatment = 'Expense'),
          toUInt8(has_root = 1 and n_history > 0),

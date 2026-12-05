@@ -28,7 +28,8 @@ with header as (
         name as deal,
         consolidation_group,
         acquired_entity,
-        if(abs(goodwill) > {{ materiality_floor('consolidation_group') }}, goodwill, -bargain_purchase_gain) as header_goodwill
+        toFloat64(goodwill) as goodwill,
+        toFloat64(bargain_purchase_gain) as bargain_purchase_gain
     from {{ source('epm_staging', 'business_combinations') }}
 ),
 
@@ -40,15 +41,17 @@ journal as (
     group by deal
 )
 
+{# the group's floor (konsolidat#209 option B) is read after the INNER JOIN: only a deal the journal
+   posted is compared, and such a deal's group has a root row and a floor #}
 select
     h.deal as business_combination,
     h.consolidation_group as consolidation_group,
     h.acquired_entity as acquired_entity,
-    h.header_goodwill as header_goodwill,
+    if(abs(h.goodwill) > {{ materiality_floor('h.consolidation_group') }}, h.goodwill, -h.bargain_purchase_gain) as header_goodwill,
     j.journal_goodwill as journal_goodwill,
-    j.journal_goodwill - h.header_goodwill as difference
+    j.journal_goodwill - header_goodwill as difference
 from header as h
 inner join journal as j
     on j.deal = h.deal
-where abs(j.journal_goodwill - h.header_goodwill) > {{ materiality_floor('h.consolidation_group') }}
+where abs(j.journal_goodwill - header_goodwill) > {{ materiality_floor('h.consolidation_group') }}
 order by business_combination

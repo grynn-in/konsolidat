@@ -19,7 +19,8 @@
 
 {# konsolidat#209 option B: a hand value and a node amount agree within half a minor unit of the amount's
    currency: the entity's (silver_entity_currencies) for the trial balance rows, the row's own for the budget
-   and variance rows. A missing node (hit = 0) is reported before the floor is read. #}
+   and variance rows. A missing node is found by NOT IN and never reaches the floor (a LEFT JOIN miss would
+   hand it a blank currency, which the lookup refuses). #}
 with actual as (
     select
         n.hierarchy_member_code as code,
@@ -109,15 +110,22 @@ select * from (
 -- an expected node that is missing, or carries the wrong amount
 select
     concat('FY', toString(e.fy), ' P', toString(e.fp), ' ', e.code, ' "', e.label, '"') as node,
-    if(a.hit = 0, 'missing',
-       concat('amount ', toString(a.amount), ', expected ', toString(e.amount))) as problem
+    'missing' as problem
 from expected as e
-left join actual as a
+where (e.code, e.fy, e.fp, e.label) not in (select code, fy, fp, label from actual)
+
+union all
+
+select
+    concat('FY', toString(e.fy), ' P', toString(e.fp), ' ', e.code, ' "', e.label, '"') as node,
+    concat('amount ', toString(a.amount), ', expected ', toString(e.amount)) as problem
+from expected as e
+inner join actual as a
     on a.code = e.code
     and a.fy = e.fy
     and a.fp = e.fp
     and a.label = e.label
-where a.hit = 0 or abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
+where abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
 
 union all
 
@@ -138,15 +146,22 @@ union all
 -- budgets (row H4): an expected budget node that is missing, or carries the wrong amount
 select
     concat('budget FY', toString(e.fy), ' P', toString(e.fp), ' ', e.code, ' "', e.label, '"') as node,
-    if(a.hit = 0, 'missing',
-       concat('amount ', toString(a.amount), ', expected ', toString(e.amount))) as problem
+    'missing' as problem
 from budget_expected as e
-left join budget_actual as a
+where (e.code, e.fy, e.fp, e.label) not in (select code, fy, fp, label from budget_actual)
+
+union all
+
+select
+    concat('budget FY', toString(e.fy), ' P', toString(e.fp), ' ', e.code, ' "', e.label, '"') as node,
+    concat('amount ', toString(a.amount), ', expected ', toString(e.amount)) as problem
+from budget_expected as e
+inner join budget_actual as a
     on a.code = e.code
     and a.fy = e.fy
     and a.fp = e.fp
     and a.label = e.label
-where a.hit = 0 or abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
+where abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
 
 union all
 
@@ -167,15 +182,22 @@ union all
 -- variance (row H5): an expected node missing, or carrying the wrong budget (same nodes as the budget model)
 select
     concat('variance FY', toString(e.fy), ' P', toString(e.fp), ' ', e.code, ' "', e.label, '"') as node,
-    if(a.hit = 0, 'missing',
-       concat('budget_amount ', toString(a.amount), ', expected ', toString(e.amount))) as problem
+    'missing' as problem
 from budget_expected as e
-left join variance_actual as a
+where (e.code, e.fy, e.fp, e.label) not in (select code, fy, fp, label from variance_actual)
+
+union all
+
+select
+    concat('variance FY', toString(e.fy), ' P', toString(e.fp), ' ', e.code, ' "', e.label, '"') as node,
+    concat('budget_amount ', toString(a.amount), ', expected ', toString(e.amount)) as problem
+from budget_expected as e
+inner join variance_actual as a
     on a.code = e.code
     and a.fy = e.fy
     and a.fp = e.fp
     and a.label = e.label
-where a.hit = 0 or abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
+where abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
 
 union all
 

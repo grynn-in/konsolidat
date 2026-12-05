@@ -432,8 +432,11 @@ select
         currency_a != currency_b, 'fx',
         {# both sides are in ONE functional currency here (the fx branch above took the
            rest), so the local sum is judged at that currency's half minor unit, not the
-           group's reporting-currency floor (konsolidat#209 option B) #}
-        abs(local_a + local_b) >= {{ currency_materiality_floor('currency_a') }}, 'booking',
+           group's reporting-currency floor (konsolidat#209 option B). The key is total:
+           a side whose entity never had a row in this group reads '' (join_use_nulls=0),
+           and ClickHouse may evaluate this branch for rows the fx branch already took,
+           so the other side's currency stands in; the branch's outcome is unchanged. #}
+        abs(local_a + local_b) >= {{ currency_materiality_floor("if(currency_a != '', currency_a, currency_b)") }}, 'booking',
         'fx'
     ) as difference_cause,
     ic_difference_account,
