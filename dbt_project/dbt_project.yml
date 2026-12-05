@@ -196,6 +196,8 @@ models:
         +tags: ['gold', 'domain:allocation']
       gold_cost_allocation_frozen:
         +tags: ['gold', 'domain:allocation']
+      gold_cost_allocation_pnl:
+        +tags: ['gold', 'domain:allocation']
       # --- Domain: consolidation ---
       gold_acquisition_adjustments:
         +tags: ['gold', 'domain:consolidation']

@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **241** |
-| carrying their reasoning | 217 |
-| citing the issue that caused them | 215 |
+| assertions | **245** |
+| carrying their reasoning | 221 |
+| citing the issue that caused them | 219 |
 | severity `warn` (reports, does not stop a build) | 31 |
-| severity `error` (stops the build, and its children) | 210 |
+| severity `error` (stops the build, and its children) | 214 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 42
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 46
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
@@ -1349,6 +1349,38 @@ Rows returned are violations: a backfill UPDATE recorded against the frozen tabl
 2b-2 W4e). The allocation macro books an `own` hop on the pool account and a `pass` hop on the account the sender received the cost on; any other value, a blank included, is neither, and used to be treated as `pass` without a word. A rate sender's outflow is fixed by its rate (plan section 3): it has its own hop and is a SINK for every origin, so a `pass` row whose sender is a rate sender invents an outflow its rate does not charge. Rows returned are violations: a coefficient row or an allocation line whose hop_kind is not in ('own', 'pass'), or a `pass` row sent by a rate sender. The rate senders are the run's weight rows with basis = 'Declared Rate' (cost_allocation_rate_origins) for the coefficients, and the lines' own basis for the lines.
 
 <sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_hop_kind_valid.sql` · konsol#269</sub>
+
+### `cost_allocation_pnl_conserved`
+
+**The allocated P&L conserves money (konsol#269 option E, stage B).**
+
+Per slice, a (scenario, entity, year, period, allocation dimension) that has allocation lines, the sum of `after` over every member and account is the sum of `booked`: an allocation moves cost between members, it never creates or destroys any, so the slice's P&L total is the same before and after. The report shows this as its Total row (Σ After = Σ Booked); here it is asserted, exact, no tolerance: the model carries Decimal(38,16) amounts and every run of a slice nets to zero (assert_cost_allocation_conserved). Rows returned are violations: slice  Σ after != Σ booked: the lines of the slice do not net to zero, or a line's key fell outside the model's rows (an account the scope dropped); row    after != booked + allocated: the identity the column is defined by. A row violation also moves its slice total, so a planted row flags twice. The slice check cannot fire on a build of the shipped model while assert_cost_allocation_conserved passes; it is the tripwire for a scope change that drops an account the lines touch, and it fires on a seeded table.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_conserved.sql` · konsol#269</sub>
+
+### `cost_allocation_pnl_expected_values`
+
+**The worked example's allocated P&L is asserted, value by value (konsol#269 option E, stage B).**
+
+Conservation and line coverage hold for any model that sums the right columns; only the numbers show that booked is the trial balance projected onto the run's dimension, that allocated lands where the coefficients send it, that a P&L account no run touches passes through with allocated 0 and runs [], that a balance-sheet account the lines do not touch is left out, that a blank member ('' = Unassigned, konsol#111) is a row of its own, and that every row carries the entity's currency, the rows with no trial balance line included. The values belong to fixture run ZZEP (Step-Down, Sender's Own Accounts, the worked example of macros/cost_allocation.sql): pools on ZZ6000: IT 1,000, HR 400, Unassigned 10; IT -> HR .2, Sales .5, Ops .3; HR passes IT's 200 on as Sales 125 / Ops 75 and its own 400 as 250 / 150. On ZZ6000: IT 1,000 - 1,000 = 0; HR 400 - 400 = 0; Sales 0 + 875; Ops 0 + 525; Unassigned 10, untouched. ZZ4000 (revenue, P&L): Sales -5,000, untouched. ZZ1000 (balance sheet, untouched): no row. The names are fixture data, so the test is enabled only under the fixture gate (var fixture_only_tests, which scripts/fixture_gate.py passes to a fixture that names the test); on a real site it does not exist, so a run named ZZEP there cannot fail it. UNION ALL + GROUP BY multiset diff of the whole row, never EXCEPT (konsolidat#361) and no join (join_use_nulls=0 would fill a missing side with 0). Rows returned are violations: imbalance +1 is an expected row the model lacks, -1 a model row not expected; a wrong value shows as one of each.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_expected_values.sql` · konsol#111 konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_pnl_matches_lines`
+
+**The allocated P&L carries every allocation line, once (konsol#269 option E, stage B).**
+
+Per (scenario, entity, year, period, allocation dimension, member, account), `allocated` in gold_cost_allocation_pnl is the sum of gold_cost_allocation.amount on the same key (live and frozen lines, every approved run), and `runs` is the sorted set of runs whose lines touch the key. So a line on an account outside the model's scope, a line counted twice, a run left out of `runs`, or a key the model holds twice (its grain) is named here. Rows returned are violations, the two sides side by side: model_allocated != line_amount   the amounts differ (0 on the model side: the key is missing from the model); model_runs != line_runs          the run list differs; model_rows > 1                   the key is held twice (the model's grain). UNION ALL + GROUP BY multiset diff, never EXCEPT: ClickHouse's analyzer prunes the compared columns of an EXCEPT under count() (konsolidat#361), and a LEFT JOIN would fill a missing side with 0 (join_use_nulls=0) and hide it. Exact comparison: both tables carry Decimal(38,16).
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_matches_lines.sql` · konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_pnl_year_to_date`
+
+**A period with no run still has its booked P&L in the allocated P&L (konsol#269 option E, stage B;**
+
+scope amended 5 Dec 2026, review of konsolidat#410). The report's Year to Date view sums periods 1..P. If the model held only the periods that have allocation lines, a year with runs in P1 and P3 but not P2 would sum P1 and P3 and silently leave out P2's whole booked P&L. So the scope is every (scenario, entity, year, dimension) with a line in ANY period of the year, crossed with every period the scenario trial balance holds for that (scenario, entity, year): a period with no run shows booked = the trial balance, allocated 0, runs [], after = booked. A year with no run at all has no rows (the report says so rather than showing booked as if allocated). The values belong to fixture runs ZZEP (P1, the worked example) and ZZEY (P3, Direct: IT's 1,000 on ZZ6000 all to Sales) of ZZSC/ZZE1 2026, with trial balance rows in P1, P2 and P3 and one in 2025 P12 that must not appear: P2 (no run): IT/ZZ6000 1,000; HR/ZZ6000 400; Sales/ZZ4000 -5,500; all allocated 0, runs []. P3 (ZZEY):   IT/ZZ6000 1,000 - 1,000 = 0; Sales/ZZ6000 0 + 1,000; Sales/ZZ4000 -6,000 untouched. P1 is assert_cost_allocation_pnl_expected_values' job. The names are fixture data, so the test is enabled only under the fixture gate (var fixture_only_tests). UNION ALL + GROUP BY multiset diff of the whole row, never EXCEPT (konsolidat#361), no join (join_use_nulls=0). Rows returned are violations: imbalance +1 is an expected row the model lacks (a dropped period), -1 a model row not expected (a wrong value, or a year with no run).
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_year_to_date.sql` · konsol#269 konsolidat#361 konsolidat#410</sub>
 
 ### `cost_allocation_sender_relieved_once`
 
