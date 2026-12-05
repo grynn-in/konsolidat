@@ -123,3 +123,10 @@ INSERT INTO epm_staging.business_combination_consideration
 VALUES
   ('BC-ZZG-ZZS-2026-03-15', 1, 'Cash', 8300, 'USD', '2026-03-15', 'Cash paid at completion');
 -- no acquired balances: the table is created above and stays empty
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2),
+  ('EUR', 'Euro', 'E', 2);

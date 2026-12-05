@@ -41,3 +41,14 @@ INSERT INTO epm_gold.gold_fully_consolidated_tb
 VALUES
     ('ZZG', '', 2026, 6, 'ZZCTRL', 'IC Elimination', '', -100000, 'ic_elimination', 'IC:SMALL'),
     ('ZZG', '', 2026, 6, 'ZZCTRL', 'IC Elimination', '',   99999, 'ic_elimination', 'IC:SMALL');
+-- konsolidat#209 option B: the group's root row names its reporting currency, so its floor resolves.
+INSERT INTO epm_gold.consolidation_groups
+  (consolidation_group, data_area_id, entity_name, reporting_currency)
+VALUES
+  ('ZZG', '', 'ZZ Group', 'USD');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

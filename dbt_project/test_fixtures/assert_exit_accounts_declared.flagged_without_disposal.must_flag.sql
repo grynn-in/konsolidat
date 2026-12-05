@@ -94,3 +94,9 @@ INSERT INTO epm_staging.rate_sets
   (rate_set, label, is_actuals)
 VALUES
   ('ZZACT', 'ZZ actuals', 1);
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

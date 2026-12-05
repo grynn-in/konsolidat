@@ -65,3 +65,9 @@ INSERT INTO epm_staging.entities
   (data_area_id, entity_name, parent_entity, is_group, status, accounting_currency, country, erp_source)
 VALUES
   ('ZZE1', 'ZZ Entity 1', '', 0, 'Active', 'USD', 'US', '');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

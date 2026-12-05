@@ -40,3 +40,9 @@ INSERT INTO epm_gold.gold_consolidated_trial_balance
 VALUES
   ('ZZQG', 'ZZQS', 2026, 3, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 0, 100, 'EUR', 'USD', 70, 'full'),
   ('ZZQG', 'ZZQS', 2026, 4, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 0, 50, 'EUR', 'USD', 70, 'full');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('EUR', 'Euro', 'E', 2);

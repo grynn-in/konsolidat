@@ -57,3 +57,9 @@ INSERT INTO epm_staging.ownership_periods
   (consolidation_group, data_area_id, effective_date, end_date, ownership_pct, consolidation_method, owner_group, owner_data_area_id, is_disposal, disposal_date)
 VALUES
   ('ZZQ', 'ZZQ1', '2020-01-01', '2026-03-15', 30, 'equity', 'ZZQ', '', 0, '9999-12-31');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

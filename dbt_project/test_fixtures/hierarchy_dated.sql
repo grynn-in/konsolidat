@@ -148,3 +148,9 @@ VALUES
   ('ZZH1', 'ZZ-TBS-ZZH1', 'ZZE1', 2018, 6, 4, '2026-09-15 00:00:00', 'Period movement'),
   ('ZZH2', 'ZZ-TBS-ZZH2', 'ZZE1', 2024, 6, 4, '2026-09-15 00:00:00', 'Period movement'),
   ('ZZH3', 'ZZ-TBS-ZZH3', 'ZZE1', 2025, 6, 6, '2026-09-15 00:00:00', 'Period movement');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

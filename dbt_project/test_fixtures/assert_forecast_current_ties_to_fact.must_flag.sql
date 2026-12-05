@@ -25,3 +25,9 @@ INSERT INTO epm_gold.gold_forecast_current
 VALUES
   ('ZZ_FC_2026', 'ZZ-FC-R1', 'ZZE1', 2026, 1, 'ZZ4000', '', '', 'base', 'USD', -100, 'manual', 'Manual (as-entered)', 1, -100, ''),
   ('ZZ_FC_2026', 'ZZ-FC-R2', 'ZZE1', 2026, 1, 'ZZ4000', '', '', 'base', 'USD', -110, 'manual', 'Manual (as-entered)', 1, -110, '');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

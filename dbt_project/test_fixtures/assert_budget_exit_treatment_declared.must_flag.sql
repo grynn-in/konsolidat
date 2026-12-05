@@ -86,3 +86,9 @@ INSERT INTO epm_staging.business_disposals
   (name, consolidation_group, disposed_entity, disposal_date, share_disposed_pct, retained_interest_pct, proceeds_currency, total_proceeds, ownership_period)
 VALUES
   ('BD-ZZG-ZZG1-2026-06-30', 'ZZG', 'ZZG1', '2026-06-30', 100, 0, 'USD', 1000, 'ZZ-OP-ZZG1-1');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

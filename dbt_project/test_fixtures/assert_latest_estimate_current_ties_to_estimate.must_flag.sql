@@ -26,3 +26,9 @@ VALUES
   ('ZZ_FC_LE', 'ZZ-LE-R2', '2026-06-30', 'ZZE1', 2026, 3, 'ZZ4000', 'USD', -30, 'actual'),
   ('ZZ_FC_LE', 'ZZ-LE-R2', '2026-06-30', 'ZZE1', 2026, 6, 'ZZ4000', 'USD', -60, 'actual'),
   ('ZZ_FC_LE', 'ZZ-LE-R2', '2026-06-30', 'ZZE1', 2026, 7, 'ZZ4000', 'USD', -72, 'forecast');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);
