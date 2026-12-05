@@ -1233,6 +1233,24 @@ models:
       - name: deal
         description: "The Business Disposal document name"
 
+  - name: gold_ownership_exit_journal
+    description: >
+      konsolidat#335 option A: one journal per ownership exit (a bare link end, no Business Disposal),
+      journal_id EXIT_<group>_<entity>_<FY>_<period>, adjustment_type 'ownership_exit', group currency; it
+      derecognises what the group carried for the entity through the exit period, balanced by line 199.
+      konsolidat#652 (decided by Deepak Pai, 10 Nov 2026, #171 Q1 A, Q2 C): under the root's
+      partial_period_treatment 'Pro-rate by days' and an end_date inside the exit period before its last day,
+      line 106 (post_exit_pnl) takes the share of the period after the exit date out of every P&L account and
+      dimension slice of the entity, as gold_business_disposal_journal line 105; line 199 absorbs it. 'Whole
+      period', 'Stub trial balance' and an exit on the period's last day post no line 106. Only line 106 carries
+      dimensions (assert_sliceless_layers_carry_no_dimension, by account_role).
+      assert_exit_journal_pnl_matches_treatment pins the amounts.
+    columns:
+      - name: line_no
+        description: "0 derecognised, 101 goodwill, 102 fva, 103 cta, 104 nci, 105 equity_investment, 106 post_exit_pnl (Pro-rate by days, #652), 199 gain_loss"
+      - name: account_role
+        description: "derecognised, goodwill, fva, cta, nci, equity_investment, post_exit_pnl, gain_loss"
+
   - name: gold_nci_movement_schedule
     description: "PRD-13: NCI movement schedule with opening/closing reconciliation"
     columns:

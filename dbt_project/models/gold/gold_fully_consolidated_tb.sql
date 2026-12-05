@@ -769,7 +769,8 @@ acquisition_disposal as (
     {# konsolidat#335 option A (decided 14 Nov 2026, Deepak Pai), task X3: the ownership exit journal
        (gold_ownership_exit_journal, adjustment_type 'ownership_exit'): an Ownership Period that ends without
        a Business Disposal derecognises the entity's carried balances, beside the disposal journal and summed
-       to the same grain (row J11/J13). #}
+       to the same grain (row J11/J13). konsolidat#652: line 106 (post_exit_pnl) carries the slices of the P&L it
+       removes, as disposal line 105; every other exit line is blank in the journal. #}
     select
         consolidation_group,
         data_area_id,
@@ -777,14 +778,14 @@ acquisition_disposal as (
         fiscal_period,
         main_account,
         any(account_name) as account_name,
-        {{ dim_empty_strings(trailing=true) }}
+        {{ dim_select(trailing=true) }}
         '' as reporting_currency,
         sum(adjustment_amount) as amount,
         adjustment_type,
         any(journal_id) as journal_id
     from {{ ref('gold_ownership_exit_journal') }}
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account,
-             adjustment_type
+             adjustment_type{{ dim_group_by(leading=true) }}
 ),
 
 {# Union of the posted layers (every layer except the close itself) #}

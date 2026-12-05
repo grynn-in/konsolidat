@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **247** |
-| carrying their reasoning | 223 |
-| citing the issue that caused them | 221 |
+| assertions | **248** |
+| carrying their reasoning | 224 |
+| citing the issue that caused them | 222 |
 | severity `warn` (reports, does not stop a build) | 32 |
-| severity `error` (stops the build, and its children) | 215 |
+| severity `error` (stops the build, and its children) | 216 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -36,7 +36,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
-- [Other](#other) — 17
+- [Other](#other) — 18
 
 ---
 
@@ -1860,6 +1860,14 @@ Design: .claude/memory/active/tasks-p1-round2.md, T8 (konsol repo). Severity ERR
 
 <sub>`error (default)` · `tests/assert_exit_derecognises_carried.sql` · konsolidat#335 konsolidat#358</sub>
 
+### `exit_journal_pnl_matches_treatment`
+
+**konsolidat#652 (konsol#652): the exit period's P&L of a bare ownership exit follows the group root's declared partial_period_treatment, as the disposal journal's line 105 does for a Business Disposal.**
+
+Decided by Deepak Pai: 10 Nov 2026 (#171 Q1 A, Q2 C: the exit-period P&L follows the declared treatment, IFRS 10.B88). Severity ERROR (the dbt default): a P&L that keeps the days after the entity left the group is a wrong consolidated figure. The expectation is computed here from the sources, never through partial_period_removed_fraction(): P's declared span is re-derived from epm_staging.fiscal_periods (the Regular period), so the model and this test cannot share a mistake. Scope: every exit event (G, E, P) of gold_ownership_exits whose method before is 'full' or 'proportional', in a group whose root row (data_area_id = '') declares partial_period_treatment exactly 'Pro-rate by days', with an end_date inside P before P's last day. 'Whole period', 'Stub trial balance' (the uploaded period is the stub, used unscaled, as the disposal journal), an undeclared treatment and an exit on P's last day expect no line. The rule, per P&L account and dimension slice of E in P (gold_consolidated_trial_balance, group_amount): expected = -(group_amount x f),  f = the days after end_date / the days of P (the end_date day stays with the group). The model's amount is the lines of gold_ownership_exit_journal with account_role 'post_exit_pnl' (line 106; line 105 of this journal is the equity-method investment). Fixtures: assert_exit_journal_pnl_matches_treatment.*.sql.
+
+<sub>`error (default)` · `tests/assert_exit_journal_pnl_matches_treatment.sql` · konsol#652 konsolidat#171 konsolidat#652</sub>
+
 ### `exit_out_of_scope_named`
 
 <sub>`warn` · `tests/assert_exit_out_of_scope_named.sql` · konsol#310 konsolidat#154 konsolidat#335</sub>
@@ -1942,7 +1950,7 @@ Design: konsol .claude/memory/active/tasks-p1-round2.md, T8. Severity ERROR (the
 
 The deal-journal layers of gold_fully_consolidated_tb (pnl_proration excepted, see below) — acquisition, business combination, goodwill amortisation and disposal — know none, with one exception: disposal line 105 (account_role 'post_disposal_pnl'), see below. Their inputs are the Business Combination and Business Disposal documents, which carry no dimension fields and have no slice to inherit from. The CTA is blank for a different and stronger reason: it is ONE PLUG per entity and period (-sum(group_amount) across every account), the residual that makes the entity's translated balance sheet balance, so a per-dimension CTA would be an arbitrary allocation rather than a translation difference. All five are blank BY DECISION and nothing should be invented for them. "Blank by decision" is worth asserting, because it is indistinguishable in the data from "blank because somebody forgot" — which is what the other eight layers were before this issue. If a deal layer ever starts carrying a value, either someone gave those documents a dimension (then this test is the place to record the new decision) or a layer is reading a slice it cannot know. The NCI attribution ('nci_attribution', gold_nci_attribution_journal) is half covered. Its result legs inherit the slices of the entity's P&L (option D: derivable, so inherited; assert_nci_attribution_carries_the_result_slices). Its 'CTA' line is a share of the same entity-level CTA plug as the 'cta' layer, so it is blank by the same arithmetic and is asserted here by account. The CTA part of its NCI line is blank too, but shares the NCI account with the sliced result part, so it cannot be told apart here; the slice test's every-slice-nets-to-zero check covers it. NOT COVERED HERE, deliberately: 'ic_elimination' and 'ic_elimination_nci'. Layer 2 legs posted to a non-IC account (the NCI line, a group's IC-difference account) never match a slice row and correctly land on a blank slice, so blankness is legal there and this test would be wrong to forbid it. PR #260 review F5 is right that such a row is then indistinguishable from one blank because the side booked no value; distinguishing them needs a reason column on the layer, which is not in this change. assert_ic_elimination_slices_sum_to_the_leg is what guards layer 2 instead. Disposal line 105 (post_disposal_pnl) is exempt: konsolidat#245 Q2 A, decided by Deepak Pai on 21 Nov 2026, extends "inherit where derivable" to it. It is the entity's P&L by account times the removed fraction, the derivation pnl_proration slices, so it carries the slices of the P&L it removes (assert_post_disposal_pnl_carries_its_slices). Rejected: B, keep it blank, which overstated segment P&L by the post-disposal P&L. Because gold_fully_consolidated_tb sums the journal's lines to the account grain and drops account_role, the disposal layer is judged here on gold_business_disposal_journal itself, by role: every line except 'post_disposal_pnl' must stay blank. Equity method stays blank and asserted: konsolidat#245 Q3 A, decided by Deepak Pai on 21 Nov 2026 (it had been settled by Claude on 6 Oct 2026 under his instruction). IAS 28 presents the result as one line, and the associate's dimensions are not the group's. Rejected: B, inherit the associate's slices. One row per offending layer and dimension. Error severity: a value here is not a data-quality warning, it is a layer claiming knowledge it does not have.
 
-<sub>`error (default)` · `tests/assert_sliceless_layers_carry_no_dimension.sql` · konsolidat#245 konsolidat#260 konsolidat#335 konsolidat#345</sub>
+<sub>`error (default)` · `tests/assert_sliceless_layers_carry_no_dimension.sql` · konsolidat#245 konsolidat#260 konsolidat#335 konsolidat#345 konsolidat#652</sub>
 
 ### `translation_rates_are_the_actuals_sets`
 
