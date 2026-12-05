@@ -7,8 +7,9 @@
 --
 -- Scope. Every exit event (G, E, P) of gold_budget_ownership_exits whose method before is 'full' or
 -- 'proportional', in a group whose root row (data_area_id = '') declares budget_exit_treatment exactly
--- 'Follow ownership', with an end that cut P inside P before P's last day (a mid-period exit; an exit on a
--- period's last day removes no days). The cut is the end of the link whose ending took E out of the group,
+-- 'Follow ownership'. keep < 1 only for an end that cut P inside P before P's last day (a mid-period exit; an exit on a
+-- period's last day, or one no link end caused, removes no days and keeps the whole of P, so any line 105 it carries
+-- flags). The cut is the end of the link whose ending took E out of the group,
 -- re-derived from the sources: a link end a successor or a transfer continues, a method change and a lapsed
 -- declaration cut nothing (konsolidat#652 review, finding 1). P's span is the declared Regular period (epm_staging.fiscal_periods). Each
 -- (scenario, cycle, layer) the budget holds E in at P whose Cycle's fiscal year is P's year is its own consolidation.
@@ -65,34 +66,40 @@ periods as (
 {# The end that cut P, re-derived from the sources (konsolidat#652 review, finding 1; macros/exit_cause_ends.sql): a
    link end on E's chain that no other Ownership Period on the same node picks up the next day, inside P's span and
    before P's last day; the latest wins. A transfer, a method change or a lapsed declaration cuts nothing. #}
-{# a mid-period exit: the end that cut P inside P, before P's last day #}
+{# the cut of each exit: the end that cut P inside P, before P's last day (has_cut = 1) #}
 exit_cuts as (
     select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
-        toUInt16(x.fiscal_year) as exit_year, toUInt16(x.fiscal_period) as exit_period,
-        any(p.partial_period_treatment) as treatment, any(p.exit_account) as exit_account,
-        any(p.disposal_account) as disposal_account,
+        toUInt16(x.fiscal_year) as cut_year, toUInt16(x.fiscal_period) as cut_period,
         any(pe.period_start) as span_start, any(pe.period_end) as span_end,
-        max(ce.ended_on) as cut_on
+        max(ce.ended_on) as cut_on,
+        toUInt8(1) as has_cut
     from {{ ref('gold_budget_ownership_exits') }} as x
-    inner join policy as p
-        on p.consolidation_group = x.consolidation_group
     inner join periods as pe
         on pe.p_year = toUInt16(x.fiscal_year) and pe.p_period = toUInt16(x.fiscal_period)
     inner join {{ exit_cause_ends_from_sources() }} as ce
         on ce.g = x.consolidation_group and ce.e = x.data_area_id
-    where p.budget_exit_treatment = 'Follow ownership'
-      and x.method_before in ('full', 'proportional')
-      and ce.ended_on >= pe.period_start and ce.ended_on < pe.period_end
+    where ce.ended_on >= pe.period_start and ce.ended_on < pe.period_end
     group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
 ),
 
-{# keep is what is left of P's P&L #}
+{# every exit under Follow ownership is judged, cut or not (konsolidat#652 review, finding 1): an exit with no cut keeps
+   the whole of P, so a line 105 the model posts for it flags. keep is what is left of P's P&L; join_use_nulls=0, so an
+   exit with no cut reads has_cut = 0 #}
 exits as (
-    select consolidation_group, data_area_id, exit_year, exit_period, treatment, exit_account, disposal_account,
-        if(treatment = 'Pro-rate by days',
-           1 - {{ partial_period_removed_fraction('disposal', 'cut_on', 'span_start', 'span_end') }},
+    select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
+        toUInt16(x.fiscal_year) as exit_year, toUInt16(x.fiscal_period) as exit_period,
+        p.partial_period_treatment as treatment, p.exit_account as exit_account, p.disposal_account as disposal_account,
+        if(p.partial_period_treatment = 'Pro-rate by days' and c.has_cut = 1,
+           1 - {{ partial_period_removed_fraction('disposal', 'c.cut_on', 'c.span_start', 'c.span_end') }},
            toFloat64(1)) as keep
-    from exit_cuts
+    from {{ ref('gold_budget_ownership_exits') }} as x
+    inner join policy as p
+        on p.consolidation_group = x.consolidation_group
+    left join exit_cuts as c
+        on c.consolidation_group = x.consolidation_group and c.data_area_id = x.data_area_id
+        and c.cut_year = toUInt16(x.fiscal_year) and c.cut_period = toUInt16(x.fiscal_period)
+    where p.budget_exit_treatment = 'Follow ownership'
+      and x.method_before in ('full', 'proportional')
 ),
 
 {# the consolidations the budget holds E in at P, with the Cycle's fiscal year = P's year #}
