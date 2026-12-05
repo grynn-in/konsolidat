@@ -1,6 +1,8 @@
--- gate: build gold_reporting_hierarchy gold_reporting_hierarchy_closure gold_cost_allocation_pnl_at_hierarchy_node assert_cost_allocation_pnl_node_ties_to_fact
+-- gate: build gold_reporting_hierarchy gold_reporting_hierarchy_closure gold_cost_allocation_pnl_at_hierarchy_node assert_cost_allocation_pnl_node_ties_to_fact assert_cost_allocation_pnl_node_columns assert_cost_allocation_pnl_node_period_declared
 -- gate: expect gold_cost_allocation_pnl_at_hierarchy_node built
 -- gate: expect assert_cost_allocation_pnl_node_ties_to_fact pass
+-- gate: expect assert_cost_allocation_pnl_node_columns pass
+-- gate: expect assert_cost_allocation_pnl_node_period_declared pass
 -- konsol#657 option A built fixture: the allocated P&L rolls up to reporting hierarchy nodes, and a slice
 -- allocated on another dimension stays off the node even when it shares the member code.
 --

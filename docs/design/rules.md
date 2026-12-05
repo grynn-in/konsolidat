@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **254** |
-| carrying their reasoning | 228 |
-| citing the issue that caused them | 228 |
-| severity `warn` (reports, does not stop a build) | 34 |
-| severity `error` (stops the build, and its children) | 220 |
+| assertions | **258** |
+| carrying their reasoning | 232 |
+| citing the issue that caused them | 232 |
+| severity `warn` (reports, does not stop a build) | 35 |
+| severity `error` (stops the build, and its children) | 223 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -31,8 +31,8 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Intercompany](#intercompany) — 20
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
-- [Reporting hierarchies](#reporting-hierarchies) — 11
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 54
+- [Reporting hierarchies](#reporting-hierarchies) — 14
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 55
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
@@ -1020,6 +1020,30 @@ A1 (#119) asserted that under an orchestrator scope close every row in the WHOLE
 
 ## Reporting hierarchies
 
+### `cost_allocation_pnl_node_columns`
+
+**konsol#657 review (MAJOR 1): assert_hierarchy_node_columns for the allocated P&L rollup, in the allocation scope.**
+
+The shared test (konsolidat#206) reads the reporting and scenarios node models; it cannot ref gold_cost_allocation_pnl_at_hierarchy_node, which is domain:allocation, an isolated scope every other build excludes (konsol build_command.isolated_excludes, assertion_run._not_applicable_checks): dbt drops a test when any parent is excluded, so one shared test would vanish from the reporting build, the full build and the close checks. This copy reads only the allocation model, so it runs with the allocation build and nowhere else (tests/test_hierarchy_node_tests_scope.py pins both lists with `dbt ls`). The rule is the shared test's: the node model names its dimension column hierarchy_dimension, selected from the leaf closure (lc) in a join whose other side has no column of that name here, but aliased all the same so a reader can select it by its plain name. One row when the column is missing.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_node_columns.sql` · konsol#657 konsolidat#206</sub>
+
+### `cost_allocation_pnl_node_group_as_of`
+
+**konsol#657 review (MINOR 1): a group node of the allocated P&L rollup holds its leaves AS THE TREE STOOD in each period.**
+
+On the fixture pnl_node_group_move.sql (hierarchy ZZH_MV over dim_cost_center, scenario ZZSC, entity ZZE1, account ZZ6000, currency ZZC): leaf ZZ_ML sits under group ZZ_MG1 to 2026-06-30 and under ZZ_MG2 from 2026-07-01, both under ZZ_MROOT; the fact holds after 100 in FY2026 P6 and 200 in P7. So: P6: ZZ_ML 100, ZZ_MG1 100, ZZ_MROOT 100, and no ZZ_MG2 row; P7: ZZ_ML 200, ZZ_MG2 200, ZZ_MROOT 200, and no ZZ_MG1 row. The node rows must be exactly these: one row per missing or wrong node, one per unexpected node. A model without the closure's valid_from / valid_to filter joins ZZ_ML to both groups in both periods (ZZ_MG2 100 in P6, ZZ_MG1 200 in P7) and fails here; so does one without the leaf tranche filter. Without hierarchy ZZH_MV (a site that did not load the fixture) there is nothing to check and no rows: the allocation build runs every allocation test on every site, so it must not flag the fixture's nodes as missing there. Fixtures: pnl_node_group_move.sql, assert_cost_allocation_pnl_node_group_as_of.must_flag.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_pnl_node_group_as_of.sql` · konsol#657</sub>
+
+### `cost_allocation_pnl_node_period_declared`
+
+**konsol#657 review (MAJOR 1): assert_hierarchy_node_period_declared for the allocated P&L rollup, in the allocation scope.**
+
+The shared test (konsolidat#189 PR3) reads the reporting and scenarios node models; it cannot ref gold_cost_allocation_pnl_at_hierarchy_node, which is domain:allocation, an isolated scope every other build excludes: dbt drops a test when any parent is excluded, so one shared test would vanish from the reporting build, the full build and the close checks. This copy reads only the allocation model (tests/test_hierarchy_node_tests_scope.py pins both lists with `dbt ls`). The rule is the shared test's: every period the rollup carries is a period konsol's fiscal calendar declares (epm_staging.fiscal_periods). The model inner-joins the declared periods, so a row it builds is declared by construction and this is a regression pin: it fails only when a change lets an undeclared period through (a LEFT JOIN, a coalesce, a guessed date). Its must_flag fixture seeds the node table directly to prove it can. One row per (fiscal_year, fiscal_period) the rollup carries and the calendar does not declare. Fixtures: pnl_node_dimension_gated.sql (pass), assert_cost_allocation_pnl_node_period_declared.must_flag.sql.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_node_period_declared.sql` · konsol#657 konsolidat#189</sub>
+
 ### `cost_allocation_pnl_node_ties_to_fact`
 
 **konsol#657 option A: the allocated P&L rolled up to a reporting hierarchy node ties to the fact at the leaves.**
@@ -1072,13 +1096,13 @@ On the fixture hierarchy_dated.sql (hierarchy ZZ_DIV over dim_business_unit, ent
 
 Each selects it from the leaf closure (lc) in a join whose other side (the long form of the TB / variance / budget) has a hierarchy_dimension column too; unaliased, ClickHouse keeps the qualifier and the column comes out as `lc.hierarchy_dimension`, which no reader can select by its plain name. One row per model with no column named hierarchy_dimension.
 
-<sub>`error (default)` · `tests/assert_hierarchy_node_columns.sql` · konsolidat#206</sub>
+<sub>`error (default)` · `tests/assert_hierarchy_node_columns.sql` · konsol#657 konsolidat#206</sub>
 
 ### `hierarchy_node_period_declared`
 
 **konsolidat#189 PR3 (konsol#348, decision QA3 a): every period a hierarchy-node model carries is a period konsol's fiscal calendar declares (epm_staging.fiscal_periods).**
 
-The node models date a period by its declared calendar, and they used to fall back, for a period the calendar does not list, to the last day of the calendar month the period number names. That date is invented: an April-March year's P5 is August, not May, and a period with no declaration has no true date. Each node model now inner-joins the declared periods, so an undeclared period drops out of them silently. This test does NOT turn that drop into a failure: the models and the test read the same declared-period key set, so a row a model builds is declared by construction. The guards that fail the build on an undeclared period are upstream, where the row is kept: assert_trial_balance_period_declared (gold_trial_balance keeps the row) and assert_budget_period_declared (the raw budget lines and gold_spread_budget). What this test is: a regression pin. It fails only when a future change to a node model lets an undeclared period through (a LEFT JOIN, a coalesce, a guessed date); its must_flag fixture seeds the node tables directly to prove it can. One row per (model, fiscal_year, fiscal_period) that a node model carries and the calendar does not declare. Models: gold_tb_at_hierarchy_node, gold_unassigned_hierarchy_members, gold_budget_at_hierarchy_node, gold_variance_at_hierarchy_node, gold_cost_allocation_pnl_at_hierarchy_node (konsol#657). Fixtures: dbt_project/test_fixtures/assert_hierarchy_node_period_declared*.sql.
+The node models date a period by its declared calendar, and they used to fall back, for a period the calendar does not list, to the last day of the calendar month the period number names. That date is invented: an April-March year's P5 is August, not May, and a period with no declaration has no true date. Each node model now inner-joins the declared periods, so an undeclared period drops out of them silently. This test does NOT turn that drop into a failure: the models and the test read the same declared-period key set, so a row a model builds is declared by construction. The guards that fail the build on an undeclared period are upstream, where the row is kept: assert_trial_balance_period_declared (gold_trial_balance keeps the row) and assert_budget_period_declared (the raw budget lines and gold_spread_budget). What this test is: a regression pin. It fails only when a future change to a node model lets an undeclared period through (a LEFT JOIN, a coalesce, a guessed date); its must_flag fixture seeds the node tables directly to prove it can. One row per (model, fiscal_year, fiscal_period) that a node model carries and the calendar does not declare. Models: gold_tb_at_hierarchy_node, gold_unassigned_hierarchy_members, gold_budget_at_hierarchy_node, gold_variance_at_hierarchy_node. NOT gold_cost_allocation_pnl_at_hierarchy_node (domain:allocation, an isolated scope every other build excludes): a ref to it would drop this test from every non-allocation build (konsol#657 review); its copy is tests/cost_allocation/assert_cost_allocation_pnl_node_period_declared.sql, in its own scope. Fixtures: dbt_project/test_fixtures/assert_hierarchy_node_period_declared*.sql.
 
 <sub>`error (default)` · `tests/assert_hierarchy_node_period_declared.sql` · konsol#348 konsol#657 konsolidat#189</sub>
 
@@ -1429,6 +1453,14 @@ gold_cost_allocation_pnl_fact is the K.EPM shape of gold_cost_allocation_pnl: th
 Per (scenario, entity, year, period, allocation dimension, member, account), `allocated` in gold_cost_allocation_pnl is the sum of gold_cost_allocation.amount on the same key (live and frozen lines, every approved run), and `runs` is the sorted set of runs whose lines touch the key. So a line on an account outside the model's scope, a line counted twice, a run left out of `runs`, or a key the model holds twice (its grain) is named here. Rows returned are violations, the two sides side by side: model_allocated != line_amount   the amounts differ (0 on the model side: the key is missing from the model); model_runs != line_runs          the run list differs; model_rows > 1                   the key is held twice (the model's grain). UNION ALL + GROUP BY multiset diff, never EXCEPT: ClickHouse's analyzer prunes the compared columns of an EXCEPT under count() (konsolidat#361), and a LEFT JOIN would fill a missing side with 0 (join_use_nulls=0) and hide it. Exact comparison: both tables carry Decimal(38,16).
 
 <sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_matches_lines.sql` · konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_pnl_member_not_in_tree`
+
+**konsol#657 review (MINOR 2): allocation members the default tree does not hold are reported, not rejected (konsol#111 B: an undeclared value is reported, never promoted and never refused).**
+
+gold_cost_allocation_pnl_at_hierarchy_node rolls a fact row up only where a leaf tranche of a hierarchy on the row's allocation_dimension covers the row's member in the row's period. A member no leaf covers, and the Unassigned member (''), reach no node: a group node is then short of them with nothing to show it. This names them, one row per (default hierarchy, dimension, member, scenario, entity, year, period), for every dimension that has a default published hierarchy (gold_reporting_hierarchy.is_default = 1); a dimension with no default tree is nobody's concern here. Warn severity: the rollup is right as far as it goes, and the fix is a member in the tree or an allocation driver that names a member. Mirrors gold_unassigned_hierarchy_members (the trial balance's report) in shape: declared periods, leaf tranches covering the period's end_date, left anti join. Fixtures: assert_cost_allocation_pnl_member_not_in_tree.sql, its .must_flag.
+
+<sub>`warn` · `tests/cost_allocation/assert_cost_allocation_pnl_member_not_in_tree.sql` · konsol#111 konsol#657</sub>
 
 ### `cost_allocation_pnl_one_dimension_per_slice`
 

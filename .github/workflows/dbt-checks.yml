@@ -13,6 +13,7 @@ on:
       - 'tests/test_consolidation_core_thread_cap.py'
       - 'tests/test_consolidation_core_exits_relation.py'
       - 'tests/test_budget_ownership_exits_model.py'
+      - 'tests/test_hierarchy_node_tests_scope.py'
       - 'tests/test_no_shipped_dimensions.py'
       - 'tests/test_no_month_period_macro.py'
       - 'tests/test_caddy_excel_addin.py'
@@ -59,6 +60,7 @@ on:
       - 'tests/test_consolidation_core_thread_cap.py'
       - 'tests/test_consolidation_core_exits_relation.py'
       - 'tests/test_budget_ownership_exits_model.py'
+      - 'tests/test_hierarchy_node_tests_scope.py'
       - 'tests/test_no_shipped_dimensions.py'
       - 'tests/test_no_month_period_macro.py'
       - 'tests/test_caddy_excel_addin.py'
@@ -146,6 +148,13 @@ jobs:
 
       - name: budget ownership exits model
         run: python -m unittest -v tests.test_budget_ownership_exits_model
+
+      # konsol#657 review (MAJOR 1): the shared hierarchy-node tests stay in the
+      # reporting and full builds (which exclude the isolated allocation
+      # domain), and the allocated P&L rollup has its own copies in that
+      # domain (dbt ls, no connection).
+      - name: hierarchy-node tests are listed where their builds run
+        run: python -m unittest -v tests.test_hierarchy_node_tests_scope
 
   contract-tests:
     name: warehouse contract tests

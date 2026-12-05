@@ -40,10 +40,19 @@
    NULL there). konsol refuses the axis given as a filter beside a node, so '' is never compared. With zero
    budget dimensions the loop emits nothing and the model still compiles.
 
-   Tie-out: assert_cost_allocation_pnl_node_ties_to_fact (ERROR) holds the leaves to the fact per
-   (hierarchy, dimension, scenario, entity, year, period, account, currency) on all three amounts.
-   Domain allocation (dbt_project.yml, konsol's Build Model): a Cost Allocation Run approval rebuilds it with
-   the fact; a Reporting Hierarchy change reaches it with the next allocation or full build. #}
+   Tests, all in the allocation scope (tests/cost_allocation/; the shared node tests cannot ref an isolated
+   model without leaving every other build, konsol#657 review MAJOR 1): assert_cost_allocation_pnl_node_ties_to_fact
+   (ERROR) holds every leaf to the fact per (scenario, entity, year, period, account, currency) on all three
+   amounts; assert_cost_allocation_pnl_node_group_as_of pins a group node to the tree as it stood in the
+   period (a leaf moved mid-year); assert_cost_allocation_pnl_node_columns and
+   assert_cost_allocation_pnl_node_period_declared are the shared pins' copies;
+   assert_cost_allocation_pnl_member_not_in_tree (WARN) names the allocation members the default tree does
+   not hold, which reach no node.
+   Domain allocation (dbt_project.yml, konsol's Build Model), an isolated scope every other build excludes:
+   a Cost Allocation Run approval rebuilds it with the fact, and a Reporting Hierarchy publish requests the
+   allocation build too when the site has an approved run (konsol ReportingHierarchy._request_rebuild), so
+   the rollup follows the tree. A wildcard entity read over this table is refused by konsol when the cell
+   spans two currencies (konsol#657 review MAJOR 3). #}
 
 {%- set dims = get_budget_dimensions() %}
 

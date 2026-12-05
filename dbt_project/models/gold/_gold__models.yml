@@ -534,10 +534,14 @@ models:
       and scenario_id are in the grain, so currencies and scenarios never sum (konsol
       refuses a blank scenario_id). One Nullable(String) column per budget dimension, as the
       fact view: '' on the hierarchy's own axis at a node, NULL elsewhere; none with zero
-      budget dimensions. assert_cost_allocation_pnl_node_ties_to_fact (error) holds the
-      leaves to the fact on all three amounts. The dimension columns are the site's, so this
-      contract is not enforced. Domain allocation, an isolated scope: rebuilt with the fact
-      when a Cost Allocation Run is approved.
+      budget dimensions. assert_cost_allocation_pnl_node_ties_to_fact (error) holds every
+      leaf to the fact on all three amounts; assert_cost_allocation_pnl_node_group_as_of pins
+      a group node to the tree as it stood in the period; assert_cost_allocation_pnl_member_not_in_tree
+      (warn) names the allocation members the default tree does not hold. The dimension
+      columns are the site's, so this contract is not enforced. Domain allocation, an
+      isolated scope every other build excludes: rebuilt with the fact when a Cost Allocation
+      Run is approved, and requested by a Reporting Hierarchy publish when the site has an
+      approved run, so the rollup follows the tree (konsol#657 review).
     columns:
       - name: hierarchy_name
         description: "Reporting hierarchy, as gold_reporting_hierarchy_closure"
