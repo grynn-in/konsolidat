@@ -3,7 +3,8 @@
    partial_period_treatment). Build questions Q1, Q3, Q5, decided under the standing rule on 5 Dec 2026 (not Deepak's
    own picks).
 
-   One row per group root that has an exit event in gold_budget_ownership_exits whose fiscal_year has an approved
+   One row per group root that has an exit event in gold_budget_ownership_exits (method_before full or proportional: the
+   budget exit layer posts only for those, so an equity-method associate leaving the group needs no declaration) whose fiscal_year has an approved
    Budget Cycle (epm_staging.budget_cycles holds submitted Cycles only; any scenario, forecast rounds included, Q5 a),
    and where one of these holds. The first exit (lowest year, period, entity) that fails names the row:
      1. budget_exit_treatment is not exactly 'Follow ownership': blank, 'As approved, scope line' (not built), a typo.
@@ -13,8 +14,10 @@
         partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance.
    A root row that is missing reads as blank (join_use_nulls=0 fills the default), so it is flagged by rule 1.
 
-   Fixtures: dbt_project/test_fixtures/assert_budget_exit_treatment_declared.must_flag.sql (flags 5) and
-   assert_budget_exit_treatment_declared.sql (all declared, passes). #}
+   Fixtures: dbt_project/test_fixtures/assert_budget_exit_treatment_declared.must_flag.sql (flags 5),
+   assert_budget_exit_treatment_declared.sql (all declared, passes) and
+   assert_budget_exit_treatment_declared.equity_associate.sql (an equity associate exits mid-period, nothing declared,
+   passes). #}
 with cycle_years as (
     select distinct fiscal_year as fiscal_year
     from {{ source('epm_staging', 'budget_cycles') }}
@@ -46,6 +49,7 @@ exits as (
     inner join {{ declared_periods() }} as dp
         on dp.fiscal_year = x.fiscal_year and dp.fiscal_period = x.fiscal_period
     where x.fiscal_year in (select fiscal_year from cycle_years)
+      and x.method_before in ('full', 'proportional')
 ),
 
 judged as (
