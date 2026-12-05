@@ -23,10 +23,11 @@
 -- defined fallback, not a broken ledger.
 --
 -- Grain: one row per dead (group, entity) pair, whatever the tranches, accounts,
--- currencies or Rate Sets under it. Every Rate Set is read: a pair that is no node
--- is dead in a budget's set as much as in the actuals set. (The retired coverage
--- clause read the actuals set only, because coverage is judged per set; a node
--- check is not.)
+-- currencies or Rate Sets under it. This reader judges every Rate Set: a rate on
+-- a pair that is no node is dead in any set, a budget's as much as the actuals.
+-- (The retired coverage clause read the actuals set only, because coverage is
+-- judged per set; a node check is not. tests/test_rate_set_filter.py accepts a
+-- reader that says so here instead of using the set predicate.)
 --
 -- Nodes are the entity rows of epm_gold.consolidation_groups (data_area_id != '');
 -- the rollup row carries no entity. Fixtures:
