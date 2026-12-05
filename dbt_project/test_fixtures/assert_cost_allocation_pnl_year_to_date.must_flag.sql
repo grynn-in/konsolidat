@@ -5,7 +5,7 @@
 -- konsol#269 option E stage B must-flag (scope amended 5 Dec 2026): the same two runs and trial balance,
 -- but P2 books IT 1,100 on ZZ6000 where the test expects 1,000. Every other allocation test passes;
 -- the P2 IT row flags as one expected row the model lacks and one model row not expected: 2 rows.
--- tables epm_gold.gold_scenario_trial_balance, epm_gold.gold_cost_allocation_frozen, epm_silver.silver_main_accounts
+-- tables epm_gold.gold_scenario_trial_balance, epm_gold.gold_cost_allocation_frozen, epm_silver.silver_main_accounts, epm_silver.silver_entity_currencies
 INSERT INTO epm_staging.cost_allocation_runs (name, rule_set, method, allocation_dimension, receiver_account_mode, allocation_account, amounts_after_approval, data_area_id, scenario_id, fiscal_year, fiscal_period) VALUES
 ('ZZEP','ZZRS1','Step-Down','dim_cost_center','Sender''s Own Accounts','','Follow Latest Data','ZZE1','ZZSC',2026,1),
 ('ZZEY','ZZRS2','Direct','dim_cost_center','Sender''s Own Accounts','','Follow Latest Data','ZZE1','ZZSC',2026,3);
@@ -22,6 +22,8 @@ INSERT INTO epm_staging.cost_allocation_coefficients (run, origin_member, step, 
 ('ZZEY','ZZIT',1,'ZZIT','ZZSA','ZZ Headcount','own',1,1);
 INSERT INTO epm_silver.silver_main_accounts (main_account_id, is_pnl) VALUES
 ('ZZ6000',1),('ZZ4000',1),('ZZ1000',0);
+INSERT INTO epm_silver.silver_entity_currencies (data_area_id, accounting_currency) VALUES
+('ZZE1','ZZC');
 INSERT INTO epm_gold.gold_scenario_trial_balance (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, dim_cost_center, currency, amount) VALUES
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZIT','ZZC',1000),
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZHR','ZZC',400),

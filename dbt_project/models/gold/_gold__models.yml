@@ -465,7 +465,7 @@ models:
         description: "A P&L account of the slice's trial balance (silver_main_accounts.is_pnl), or any account the slice's lines touch"
       - name: currency
         data_type: String
-        description: "The scenario trial balance's currency for the entity, on every row of the slice (the rows with no trial balance line included); '' when the slice has no trial balance row"
+        description: "The entity's declared functional currency (silver_entity_currencies, konsol#110), on every row of the slice, the rows with no trial balance line included; never read from the trial balance (konsol#754). '' only when the entity declares none, which assert_cost_allocation_pnl_currency_declared names"
       - name: booked
         data_type: Decimal(38, 16)
         description: "gold_scenario_trial_balance.amount summed onto the member and account; today's trial balance, for a Freeze at Approval run too. Debit-positive, as the trial balance"
