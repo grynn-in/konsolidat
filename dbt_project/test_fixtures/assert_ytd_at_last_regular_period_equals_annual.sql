@@ -55,3 +55,9 @@ INSERT INTO epm_raw.trial_balance_submission_control
 VALUES
   ('ZZR1', 'ZZ-TBS-R1', 'ZZOP', 2025, 12, 2, now(), 'Period-end balance'),
   ('ZZR2', 'ZZ-TBS-R2', 'ZZOP', 2026, 12, 3, now(), 'Period-end balance');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('EUR', 'Euro', 'E', 2);

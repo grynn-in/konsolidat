@@ -94,7 +94,7 @@ layer1 as (
         toUInt16(fiscal_period) as fiscal_period,
         sum(abs(toFloat64(local_amount))) as abs_amount, count() as n_rows,
         {# the layer-1 amounts are local: judged at the entity's own currency's floor (konsolidat#209 option B) #}
-        any(accounting_currency) as entity_currency
+        any(accounting_currency) as entity_currency, any(reporting_currency) as group_currency
     from {{ ref('gold_consolidated_trial_balance') }}
     where data_area_id != ''
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period
@@ -114,7 +114,8 @@ case_c as (
         on s.consolidation_group = l.consolidation_group and s.data_area_id = l.data_area_id
         and s.fiscal_year = l.fiscal_year and s.fiscal_period = l.fiscal_period
     where (l.fiscal_year, l.fiscal_period) >= (x.fiscal_year, x.fiscal_period)
-      and s.is_live = 0 and l.abs_amount > {{ currency_materiality_floor('l.entity_currency') }}
+      {# a stale row with no entity currency on it is judged at the group currency's half unit (total key) #}
+      and s.is_live = 0 and l.abs_amount > {{ currency_materiality_floor("if(l.entity_currency != '', l.entity_currency, l.group_currency)") }}
 ),
 
 topside_balances as (

@@ -46,3 +46,9 @@ VALUES
   ('ZZ-BE-4', 'ZZ-CY-HAND', 'ZZ_PLAN_2026', 'challenge', 'ZZE1', 2026, 1, 'ZZ4000', 0, 0, 'USD', 'Year-to-date movement', '', ''),
   ('ZZ-BE-4', 'ZZ-CY-HAND', 'ZZ_PLAN_2026', 'challenge', 'ZZE1', 2026, 2, 'ZZ4000', 0, 50, 'USD', 'Year-to-date movement', '', ''),
   ('ZZ-BE-5', 'ZZ-CY-HAND', 'ZZ_PLAN_2026', 'challenge', 'ZZE1', 2026, 3, 'ZZ4000', 0, 50, 'USD', 'Year-to-date movement', '', '');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

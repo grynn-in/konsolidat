@@ -80,4 +80,4 @@ full outer join tb as b
     and b.tb_currency = e.currency
 where coalesce(e.scenario_id, '') = ''
    or coalesce(b.tb_scenario, '') = ''
-   or abs(e.period_amount - b.tb_amount) > {{ currency_materiality_floor("if(coalesce(e.scenario_id, '') != '', e.currency, b.tb_currency)") }}
+   or abs(e.period_amount - b.tb_amount) > {{ currency_materiality_floor("if(e.currency != '', e.currency, b.tb_currency)") }}

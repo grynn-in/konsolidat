@@ -120,6 +120,15 @@ def ic_decisions_data(ch):
     _drop_ic_decisions_fixture(ch, expectations)
 
 
+def _dbt_failures(stdout):
+    """The lines that name a failed or erroring node and the exception they raised, then the
+    summary: pytest shows the last 3000 characters of a long stdout, which on a two-error build
+    named only the last node (konsolidat#209 PR review)."""
+    keep = ("ERROR", "FAIL", "Error in", "Failure in", "DB::Exception", "compiled code at", "Done.")
+    lines = [l for l in stdout.splitlines() if any(k in l for k in keep)]
+    return "\n".join(lines)[-12000:]
+
+
 def test_ic_decisions_12_to_14_on_data(dbt_run, ch, ic_decisions_data):
     """An 80%-owned side, 70% against 80%, a balance-sheet pair booked in P1
     and P2, a second functional currency, a mid-year acquisition, a disposal,
@@ -137,6 +146,6 @@ def test_ic_decisions_12_to_14_on_data(dbt_run, ch, ic_decisions_data):
     # of every descendant: 18 rows, 0 stale.
     result = dbt_run("@gold_ic_eliminations gold_ic_unmatched",
                      indirect_selection="cautious")
-    assert result.returncode == 0, result.stdout[-3000:]
+    assert result.returncode == 0, _dbt_failures(result.stdout)
     problems = ic_decisions_data.check(ch)
     assert not problems, "\n".join(problems)

@@ -126,9 +126,9 @@ full outer join node as n
     {% if node_has_scenario %}and e.budget_scenario_id = n.node_scenario{% endif %}
 where coalesce(e.hierarchy_name, '') = ''
    or coalesce(n.node_hierarchy, '') = ''
-   or abs(toFloat64(e.actual_amount) - toFloat64(n.node_actual)) > {{ currency_materiality_floor("if(coalesce(e.hierarchy_name, '') != '', e.currency, n.node_currency)") }}
+   or abs(toFloat64(e.actual_amount) - toFloat64(n.node_actual)) > {{ currency_materiality_floor("if(e.currency != '', e.currency, n.node_currency)") }}
    {# NULL-safe, spelled out (isNotDistinctFrom in this WHERE was a Database
       Error on the stack's ClickHouse): null against a number differs, two
       nulls agree, two numbers differ beyond the floor #}
    or (e.budget_amount is null) != (n.node_budget is null)
-   or abs(toFloat64(e.budget_amount) - toFloat64(n.node_budget)) > {{ currency_materiality_floor("if(coalesce(e.hierarchy_name, '') != '', e.currency, n.node_currency)") }}
+   or abs(toFloat64(e.budget_amount) - toFloat64(n.node_budget)) > {{ currency_materiality_floor("if(e.currency != '', e.currency, n.node_currency)") }}

@@ -26,7 +26,8 @@ with group_members as (
         g.consolidation_group as consolidation_group,
         g.data_area_id as data_area_id,
         g.fiscal_year as fiscal_year,
-        any(g.accounting_currency) as entity_currency
+        any(g.accounting_currency) as entity_currency,
+        any(g.reporting_currency) as group_currency
     from {{ ref('gold_consolidated_trial_balance') }} as g
     inner join {{ journal_close_years() }} as y on y.consolidation_group = g.consolidation_group
     where g.fiscal_year < y.last_year
@@ -70,7 +71,8 @@ open_members as (
         on p.data_area_id = m.data_area_id
         and p.fiscal_year = m.fiscal_year
     where b.amount_basis != 'Period-end balance'
-      and abs(p.key_total) > {{ currency_materiality_floor('m.entity_currency') }}
+      {# the entity's currency, else the group's reporting currency: a total key (join_use_nulls=0) #}
+      and abs(p.key_total) > {{ currency_materiality_floor("if(m.entity_currency != '', m.entity_currency, m.group_currency)") }}
       and (m.data_area_id, m.fiscal_year) not in (
           select data_area_id, fiscal_year
           from {{ ref('silver_tb_movements') }}

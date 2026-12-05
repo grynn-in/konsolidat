@@ -38,3 +38,9 @@ INSERT INTO epm_staging.fiscal_periods (fiscal_year, fiscal_period, period_code,
   (2026, 12, 'FY2026-P12', 'P12 2026', 'Regular', toDate('2026-01-01') + 308, toDate('2026-01-01') + 335, 'Q3', 'Open'),
   (2026, 13, 'FY2026-P13', 'P13 2026', 'Regular', toDate('2026-01-01') + 336, toDate('2026-01-01') + 363, 'Q4', 'Open'),
   (2026, 14, 'FY2026-P14', 'FY2026 closing', 'Closing', '2026-12-31', '2026-12-31', 'Q4', 'Open');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

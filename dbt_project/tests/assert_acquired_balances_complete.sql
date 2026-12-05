@@ -21,12 +21,21 @@ with balances as (
         toUInt16(ab.idx) as idx,
         ab.main_account as main_account,
         toFloat64(ab.book_amount) as book_amount,
-        ec.accounting_currency as entity_currency
+        {# the acquired balances are in the acquired entity's currency (epm_staging.entities); an entity not in
+           the registry reads '' (join_use_nulls=0), and the group's reporting currency then names the floor,
+           so the key is total. A deal of a group with no root row is dropped by the INNER JOIN and named by
+           assert_acquisition_accounts_declared. #}
+        if(ec.accounting_currency != '', ec.accounting_currency, rc.reporting_currency) as amount_currency
     from {{ source('epm_staging', 'business_combination_acquired_balances') }} as ab
     inner join {{ source('epm_staging', 'business_combinations') }} as bc
         on bc.name = ab.parent
-    {# the acquired balances are in the acquired entity's currency (epm_staging.entities); a join miss reads ''
-       (join_use_nulls=0) and the floor macro refuses it rather than judging at 0 #}
+    inner join (
+        select consolidation_group, any(reporting_currency) as reporting_currency
+        from {{ source('epm_gold', 'consolidation_groups') }}
+        where data_area_id = ''
+        group by consolidation_group
+    ) as rc
+        on rc.consolidation_group = bc.consolidation_group
     left join (
         select data_area_id, any(accounting_currency) as accounting_currency
         from {{ source('epm_staging', 'entities') }}
@@ -49,7 +58,7 @@ unbalanced as (
         concat('sum(book_amount) = ', toString(round(sum(book_amount), 2)), ' over ', toString(count()), ' rows') as detail
     from balances
     group by deal
-    having abs(sum(book_amount)) > {{ currency_materiality_floor('any(entity_currency)') }}
+    having abs(sum(book_amount)) > {{ currency_materiality_floor('any(amount_currency)') }}
 ),
 
 unknown_account as (

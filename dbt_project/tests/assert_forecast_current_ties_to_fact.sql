@@ -61,4 +61,4 @@ full outer join current_view as c
 where coalesce(e.scenario_id, '') = ''
    or coalesce(c.view_scenario, '') = ''
    or e.fact_rows != c.view_rows
-   or abs(e.fact_amount - c.view_amount) > {{ currency_materiality_floor("if(coalesce(e.scenario_id, '') != '', e.currency, c.view_currency)") }}
+   or abs(e.fact_amount - c.view_amount) > {{ currency_materiality_floor("if(e.currency != '', e.currency, c.view_currency)") }}
