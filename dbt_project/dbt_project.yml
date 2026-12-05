@@ -198,6 +198,8 @@ models:
         +tags: ['gold', 'domain:allocation']
       gold_cost_allocation_pnl:
         +tags: ['gold', 'domain:allocation']
+      gold_cost_allocation_pnl_fact:
+        +tags: ['gold', 'domain:allocation']
       # --- Domain: consolidation ---
       gold_acquisition_adjustments:
         +tags: ['gold', 'domain:consolidation']
