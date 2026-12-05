@@ -609,8 +609,9 @@ exit_prorations as (
         x.exit_year as exit_year,
         x.exit_period as exit_period,
         x.balancing_account as balancing_account,
-        {# exit_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps line 105's amount, and so the
-           amount column of this model, a plain Float64 (the type on main) #}
+        {# exit_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps the fraction a plain
+           Float64, so line 105 adds no Nullable of its own. The amount column is Nullable(Float64) on main already
+           (gold_consolidated_budget_tb.group_amount), measured in the live A/B on 5 Dec 2026. #}
         {{ partial_period_removed_fraction('disposal', 'assumeNotNull(x.exit_date)', 'sp.span_start', 'sp.span_end') }} as removed_fraction
     from budget_posting_exits as x
     inner join exit_period_spans as sp
