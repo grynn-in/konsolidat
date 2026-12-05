@@ -18,6 +18,13 @@
 --   holding 1 sold in P2, re-acquired in P4, sold again in P5) and .reentry_after_exit (ZZRX: holding 1 ended bare in
 --   P2): the P5 journal reverses holding 2 only, line 0 ZZ1100 -1,820 | ZZ2100 +780, 101 -700, 103 +40, 111 +1,900,
 --   199 -200 (each fixture's header works it out). Without the lower bound both flagged 5 lines.
+-- PR #424 review finding 4: .acquired_mid_history (ZZRM) is a subsidiary acquired mid-history by a Business
+--   Combination (opening balances, goodwill amortised, FVA) and sold 100%: line 0 is the IFRS carrying amount at the
+--   disposal date and the gain is IFRS 10.B98's (header).
+-- PR #424 review finding 3 (X25, konsolidat#371): .opening_balance_rate_change (ZZRF) pins the CURRENT lines 0 and
+--   103 for a foreign subsidiary acquired mid-history whose rate moves after the acquisition. Each is short by
+--   OB x (C(disposal) - C(acquisition)) = 80 because the core does not re-translate the acquired opening balance;
+--   the gain is right. When the core is fixed, these two lines change here and line 199 does not.
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
 -- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only the groups and entities in the expected table are judged, and each
@@ -72,6 +79,37 @@ with expected as (
         union all select 'ZZRG', 'ZZRX', 2026, 5, 199, 'ZZ4950', -200
     )
     where 'ZZRX' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+    union all
+
+    -- acquired_mid_history (ZZRM): opening balances, goodwill net of amortisation, FVA
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRM' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(5) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-996) as amount
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 0, 'ZZ1420', -480
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 0, 'ZZ2100', 360
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 101, 'ZZ1800', -1000
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 102, 'ZZ1900', -300
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 111, 'ZZ1000', 2700
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 199, 'ZZ4950', -284
+    )
+    where 'ZZRM' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    -- opening_balance_rate_change (ZZRF): the CURRENT values under X25; lines 0 and 103 are each 80 short of the
+    -- correct ones (ZZ1100 -1,079, ZZ1420 -520, ZZ2100 +390, CTA +90), and the gain is right
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRF' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(5) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1009) as amount
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 0, 'ZZ1420', -480
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 0, 'ZZ2100', 360
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 103, 'CTA', 10
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 111, 'ZZ1000', 1300
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 199, 'ZZ4950', -181
+    )
+    where 'ZZRF' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
 
 ),
 
