@@ -46,6 +46,8 @@ FIXTURE_ROWS = [
     ("epm_staging.fiscal_periods", "fiscal_year = 2095"),
     ("epm_staging.entities", f"data_area_id IN ({_ENTITY_LIST})"),
     ("epm_gold.consolidation_groups", "consolidation_group IN ('ZZGRP', 'ZZSUB')"),
+    # konsolidat#209: the fixture's EUR currencies row (ZZD's local floor); USD is the first-build's
+    ("epm_gold.currencies", "currency_code = 'EUR'"),
     ("epm_staging.consolidation_ancestry", "consolidation_group IN ('ZZGRP', 'ZZSUB')"),
     ("epm_staging.ownership_periods", "consolidation_group IN ('ZZGRP', 'ZZSUB')"),
     ("epm_staging.historical_equity_rates", "consolidation_group IN ('ZZGRP', 'ZZSUB')"),
