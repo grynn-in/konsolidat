@@ -423,6 +423,104 @@ models:
         data_type: Nullable(DateTime)
         description: "NULL for a live line; the freeze time for a line from a run frozen at approval (W5)"
 
+  - name: gold_cost_allocation_pnl
+    description: >
+      The allocated P&L by department (konsol#269 option E, stage B): one row per
+      scenario, entity, year, period, allocation dimension, member and account, with
+      what the scenario trial balance books there (booked), what the approved allocation
+      runs move (allocated, the sum of their lines, live and frozen) and the result
+      (after = booked + allocated). Every (scenario, entity, year, dimension) with at least
+      one allocation line in any period of the year, crossed with every period the scenario
+      trial balance holds for it, so a period with no run keeps its booked P&L (allocated 0,
+      runs []) and a year-to-date sum drops nothing; every P&L account of the slice's trial
+      balance plus any account the lines touch. Read by
+      the Allocated P&L report and the Excel measure. Domain allocation, an isolated scope.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: scenario_id
+        data_type: String
+        tests:
+          - not_null
+      - name: data_area_id
+        data_type: String
+        description: "The entity"
+        tests:
+          - not_null
+      - name: fiscal_year
+        data_type: UInt16
+      - name: fiscal_period
+        data_type: UInt8
+      - name: allocation_dimension
+        data_type: String
+        description: "The dimension the slice's runs allocate on (cost_allocation_runs.allocation_dimension, a budget dimension)"
+        tests:
+          - not_null
+      - name: member
+        data_type: String
+        description: "The member on that dimension, read from the trial balance by the same multiIf the lines use (cost_allocation_member_expr); '' = no member, shown as Unassigned (konsol#111)"
+      - name: main_account
+        data_type: String
+        description: "A P&L account of the slice's trial balance (silver_main_accounts.is_pnl), or any account the slice's lines touch"
+      - name: currency
+        data_type: String
+        description: "The scenario trial balance's currency for the entity, on every row of the slice (the rows with no trial balance line included); '' when the slice has no trial balance row"
+      - name: booked
+        data_type: Decimal(38, 16)
+        description: "gold_scenario_trial_balance.amount summed onto the member and account; today's trial balance, for a Freeze at Approval run too. Debit-positive, as the trial balance"
+      - name: allocated
+        data_type: Decimal(38, 16)
+        description: "Sum of gold_cost_allocation.amount on the member and account, every approved run of the slice (live and frozen); 0 where no line touches the row. Nets to 0 over a slice"
+      - name: after
+        data_type: Decimal(38, 16)
+        description: "booked + allocated; per slice, sum(after) = sum(booked) (assert_cost_allocation_pnl_conserved)"
+      - name: runs
+        data_type: Array(String)
+        description: "The runs whose lines touch the row, sorted; [] when none"
+
+  - name: gold_cost_allocation_pnl_fact
+    description: >
+      The allocated P&L in the shape K.EPM reads (konsol#269 option E, stage C): a view
+      over gold_cost_allocation_pnl, the same rows, with the table's member moved onto
+      one column per budget dimension (get_budget_dimensions()), named after the
+      dimension and typed Nullable(String): the row's own allocation_dimension carries
+      the member ('' = Unassigned stays ''), every other dimension column is NULL, and a
+      slice on a dimension the site has not declared In Budget has NULL on all of them.
+      With zero budget dimensions the view has no dimension column. The dimension
+      columns are the site's, so this contract is not enforced; the fixed columns below
+      are the table's, and assert_cost_allocation_pnl_fact_matches_table holds the view
+      to the table row for row. One row set per allocation dimension, each the whole
+      booked P&L of its slice: assert_cost_allocation_pnl_one_dimension_per_slice
+      (warn) names a (scenario, entity, year) allocated on more than one, where a read
+      naming no dimension counts booked twice. The amounts are booked_amount,
+      allocated_amount and after_amount, the names of konsol's Measures (a K.EPM read
+      builds sum(<measure name>)). Read by konsol's allocated_pnl Dataset. Domain
+      allocation, an isolated scope.
+    columns:
+      - name: scenario_id
+        description: "As gold_cost_allocation_pnl"
+      - name: data_area_id
+        description: "The entity, as gold_cost_allocation_pnl"
+      - name: fiscal_year
+        description: "UInt16, as gold_cost_allocation_pnl"
+      - name: fiscal_period
+        description: "UInt8, as gold_cost_allocation_pnl"
+      - name: main_account
+        description: "As gold_cost_allocation_pnl"
+      - name: currency
+        description: "As gold_cost_allocation_pnl"
+      - name: allocation_dimension
+        description: "The dimension the slice's runs allocate on; the dimension column of that name carries the member"
+      - name: runs
+        description: "Array(String), as gold_cost_allocation_pnl"
+      - name: booked_amount
+        description: "gold_cost_allocation_pnl.booked, Decimal(38, 16); named after konsol's Measure, since a K.EPM read builds sum(<measure name>)"
+      - name: allocated_amount
+        description: "gold_cost_allocation_pnl.allocated, Decimal(38, 16); named after konsol's Measure"
+      - name: after_amount
+        description: "gold_cost_allocation_pnl.after, Decimal(38, 16); named after konsol's Measure"
+
   - name: gold_cost_allocation_absorption
     description: >
       Absorption variance per Declared Rate sender (konsol#269 2b-2 W6; Q5 A): one row
@@ -588,6 +686,36 @@ models:
           - not_null
       - name: net_amount
         description: "debit_amount - credit_amount"
+
+  - name: gold_consolidated_fact
+    description: >
+      K.EPM-queryable GROUP-level consolidated trial balance with balances
+      (konsol#607). One row per (data_area_id = the consolidation group,
+      fiscal_year, fiscal_period, main_account), dense: every period of the
+      declared calendar plus every period with a movement, from the account's
+      first movement to the group's last period that has any row. Filler rows
+      carry a movement of 0 and the balance carried forward. A period after the
+      group's last period has no row (konsol#632).
+      assert_consolidated_fact_grain_unique proves the grain and
+      assert_consolidated_fact_balances_hand_table proves the arithmetic.
+      assert_consolidated_pnl_year_closed (warn) names each completed group
+      year whose movement-basis members' P&L was not closed into retained
+      earnings.
+    columns:
+      - name: data_area_id
+        description: "The consolidation group, in the entity slot the epm_batch query builder expects"
+      - name: fiscal_year
+        description: "Fiscal year"
+      - name: fiscal_period
+        description: "Fiscal period; 0 is Opening, 13 and above are closing periods"
+      - name: main_account
+        description: "The real GL account"
+      - name: consolidated_amount
+        description: "The period's movement: every gold_fully_consolidated_tb row of the group, account and period summed (post-FX, post-elimination, signed). Filler rows carry 0"
+      - name: period_end_amount
+        description: "The balance at period end. A balance-sheet account: the running sum of consolidated_amount over (fiscal_year, fiscal_period) from the account's first movement, up to and including this row. A P&L account (silver_main_accounts.is_pnl = 1, or EQ_INCOME): ytd_amount, because a 'Period movement' or 'Year-to-date movement' site gets no synthesized year-end close (konsol#607 review fix, 2 Dec 2026). Retained earnings then lacks any year the source ERP did not close; assert_consolidated_pnl_year_closed (warn) names it"
+      - name: ytd_amount
+        description: "The same running sum restarted each fiscal_year, Opening (period 0) included"
 
   - name: gold_fully_consolidated_tb
     description: >

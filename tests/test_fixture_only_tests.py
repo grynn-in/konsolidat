@@ -122,7 +122,9 @@ class RunnersEnableFixtureOnlyTests(unittest.TestCase):
         self.assertEqual(self.tb.fixture_only_tests(),
                          {"assert_consolidation_core_grain_extra_is_a_partition",
                           "assert_cost_allocation_expected_values",
-                          "assert_cost_allocation_frozen_no_idle_backfill"})
+                          "assert_cost_allocation_frozen_no_idle_backfill",
+                          "assert_cost_allocation_pnl_expected_values",
+                          "assert_cost_allocation_pnl_year_to_date"})
 
     def test_the_full_build_enables_them_on_both_legs_from_the_helper(self):
         """No refuse path runs in ci_full_build.py: every ERROR or SKIP fails it."""

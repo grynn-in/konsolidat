@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **244** |
-| carrying their reasoning | 218 |
-| citing the issue that caused them | 218 |
-| severity `warn` (reports, does not stop a build) | 32 |
-| severity `error` (stops the build, and its children) | 212 |
+| assertions | **253** |
+| carrying their reasoning | 227 |
+| citing the issue that caused them | 227 |
+| severity `warn` (reports, does not stop a build) | 34 |
+| severity `error` (stops the build, and its children) | 219 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -32,11 +32,11 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 48
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 54
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
-- [Platform and data integrity](#platform-and-data-integrity) — 27
-- [Other](#other) — 15
+- [Platform and data integrity](#platform-and-data-integrity) — 28
+- [Other](#other) — 17
 
 ---
 
@@ -1390,6 +1390,54 @@ Rows returned are violations: a backfill UPDATE recorded against the frozen tabl
 
 <sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_hop_kind_valid.sql` · konsol#269</sub>
 
+### `cost_allocation_pnl_conserved`
+
+**The allocated P&L conserves money (konsol#269 option E, stage B).**
+
+Per slice, a (scenario, entity, year, period, allocation dimension) that has allocation lines, the sum of `after` over every member and account is the sum of `booked`: an allocation moves cost between members, it never creates or destroys any, so the slice's P&L total is the same before and after. The report shows this as its Total row (Σ After = Σ Booked); here it is asserted, exact, no tolerance: the model carries Decimal(38,16) amounts and every run of a slice nets to zero (assert_cost_allocation_conserved). Rows returned are violations: slice  Σ after != Σ booked: the lines of the slice do not net to zero, or a line's key fell outside the model's rows (an account the scope dropped); row    after != booked + allocated: the identity the column is defined by. A row violation also moves its slice total, so a planted row flags twice. The slice check cannot fire on a build of the shipped model while assert_cost_allocation_conserved passes; it is the tripwire for a scope change that drops an account the lines touch, and it fires on a seeded table.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_conserved.sql` · konsol#269</sub>
+
+### `cost_allocation_pnl_expected_values`
+
+**The worked example's allocated P&L is asserted, value by value (konsol#269 option E, stage B).**
+
+Conservation and line coverage hold for any model that sums the right columns; only the numbers show that booked is the trial balance projected onto the run's dimension, that allocated lands where the coefficients send it, that a P&L account no run touches passes through with allocated 0 and runs [], that a balance-sheet account the lines do not touch is left out, that a blank member ('' = Unassigned, konsol#111) is a row of its own, and that every row carries the entity's currency, the rows with no trial balance line included. The values belong to fixture run ZZEP (Step-Down, Sender's Own Accounts, the worked example of macros/cost_allocation.sql): pools on ZZ6000: IT 1,000, HR 400, Unassigned 10; IT -> HR .2, Sales .5, Ops .3; HR passes IT's 200 on as Sales 125 / Ops 75 and its own 400 as 250 / 150. On ZZ6000: IT 1,000 - 1,000 = 0; HR 400 - 400 = 0; Sales 0 + 875; Ops 0 + 525; Unassigned 10, untouched. ZZ4000 (revenue, P&L): Sales -5,000, untouched. ZZ1000 (balance sheet, untouched): no row. The names are fixture data, so the test is enabled only under the fixture gate (var fixture_only_tests, which scripts/fixture_gate.py passes to a fixture that names the test); on a real site it does not exist, so a run named ZZEP there cannot fail it. UNION ALL + GROUP BY multiset diff of the whole row, never EXCEPT (konsolidat#361) and no join (join_use_nulls=0 would fill a missing side with 0). Rows returned are violations: imbalance +1 is an expected row the model lacks, -1 a model row not expected; a wrong value shows as one of each.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_expected_values.sql` · konsol#111 konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_pnl_fact_matches_table`
+
+**The allocated P&L fact is its table, row for row (konsol#269 option E, stage C).**
+
+gold_cost_allocation_pnl_fact is the K.EPM shape of gold_cost_allocation_pnl: the same key, currency, amounts and runs, with the table's `member` moved onto one column per budget dimension, the row's own allocation_dimension, and NULL on every other dimension column, and the amounts named after konsol's Measures (booked_amount, allocated_amount, after_amount: a K.EPM read builds sum(<measure name>)). So the fact must hold exactly the table's rows, with own_member    the fact's column named by allocation_dimension = the table's member ('' = Unassigned stays ''); NULL on both sides when the dimension is not a budget dimension of the site; members_set   the number of dimension columns that are not NULL: 1 when the dimension is declared, 0 when it is not. A member written on a second column, or on the wrong one, changes it. Rows returned are violations: imbalance +1 is a table row the fact lacks (or holds with a different value), -1 a fact row the table does not hold; a wrong value shows as one of each. UNION ALL + GROUP BY multiset diff over the whole row, never EXCEPT: ClickHouse's analyzer prunes the compared columns of an EXCEPT under count() (konsolidat#361); and no join (join_use_nulls=0 would fill a missing side with 0 and hide it). The dimension columns are rendered from get_budget_dimensions(), so no dimension is named here; with none declared both sides carry NULL and 0, and the test still compiles.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_fact_matches_table.sql` · konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_pnl_matches_lines`
+
+**The allocated P&L carries every allocation line, once (konsol#269 option E, stage B).**
+
+Per (scenario, entity, year, period, allocation dimension, member, account), `allocated` in gold_cost_allocation_pnl is the sum of gold_cost_allocation.amount on the same key (live and frozen lines, every approved run), and `runs` is the sorted set of runs whose lines touch the key. So a line on an account outside the model's scope, a line counted twice, a run left out of `runs`, or a key the model holds twice (its grain) is named here. Rows returned are violations, the two sides side by side: model_allocated != line_amount   the amounts differ (0 on the model side: the key is missing from the model); model_runs != line_runs          the run list differs; model_rows > 1                   the key is held twice (the model's grain). UNION ALL + GROUP BY multiset diff, never EXCEPT: ClickHouse's analyzer prunes the compared columns of an EXCEPT under count() (konsolidat#361), and a LEFT JOIN would fill a missing side with 0 (join_use_nulls=0) and hide it. Exact comparison: both tables carry Decimal(38,16).
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_matches_lines.sql` · konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_pnl_one_dimension_per_slice`
+
+**A (scenario, entity, year) is allocated on one dimension (konsol#269 option E, stage C).**
+
+gold_cost_allocation_pnl_fact holds one row set per allocation dimension, each carrying the whole booked P&L of the slice projected onto that dimension (booked IT 1,000 on the cost centre rows, and the same 1,000 again on the department rows). A K.EPM read that names no dimension sums every row set, so where a year's runs allocate on two dimensions it counts booked twice. This names each such (scenario, entity, year) with its dimensions and the booked total the fact would report, so the Dataset's owner can mark one dimension required (konsol's Dataset Dimension `required`) or split the scenario. Severity warn: the fact is right, the read needs a dimension; nothing is wrong in the data, so a build is not failed.
+
+<sub>`warn` · `tests/cost_allocation/assert_cost_allocation_pnl_one_dimension_per_slice.sql` · konsol#269</sub>
+
+### `cost_allocation_pnl_year_to_date`
+
+**A period with no run still has its booked P&L in the allocated P&L (konsol#269 option E, stage B;**
+
+scope amended 5 Dec 2026, review of konsolidat#410). The report's Year to Date view sums periods 1..P. If the model held only the periods that have allocation lines, a year with runs in P1 and P3 but not P2 would sum P1 and P3 and silently leave out P2's whole booked P&L. So the scope is every (scenario, entity, year, dimension) with a line in ANY period of the year, crossed with every period the scenario trial balance holds for that (scenario, entity, year): a period with no run shows booked = the trial balance, allocated 0, runs [], after = booked. A year with no run at all has no rows (the report says so rather than showing booked as if allocated). The values belong to fixture runs ZZEP (P1, the worked example) and ZZEY (P3, Direct: IT's 1,000 on ZZ6000 all to Sales) of ZZSC/ZZE1 2026, with trial balance rows in P1, P2 and P3 and one in 2025 P12 that must not appear: P2 (no run): IT/ZZ6000 1,000; HR/ZZ6000 400; Sales/ZZ4000 -5,500; all allocated 0, runs []. P3 (ZZEY):   IT/ZZ6000 1,000 - 1,000 = 0; Sales/ZZ6000 0 + 1,000; Sales/ZZ4000 -6,000 untouched. P1 is assert_cost_allocation_pnl_expected_values' job. The names are fixture data, so the test is enabled only under the fixture gate (var fixture_only_tests). UNION ALL + GROUP BY multiset diff of the whole row, never EXCEPT (konsolidat#361), no join (join_use_nulls=0). Rows returned are violations: imbalance +1 is an expected row the model lacks (a dropped period), -1 a model row not expected (a wrong value, or a year with no run).
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_pnl_year_to_date.sql` · konsol#269 konsolidat#361 konsolidat#410</sub>
+
 ### `cost_allocation_sender_relieved_once`
 
 **Sender relieved once (konsol#269, T4).**
@@ -1622,6 +1670,14 @@ toDecimal128(Float64, scale) truncates toward zero on the binary double, which i
 
 <sub>`error (default)` · `tests/assert_cast_to_decimal128_is_exact.sql` · konsolidat#191 konsolidat#256</sub>
 
+### `consolidated_fact_grain_unique`
+
+**konsol#607 KA3 (Deepak Pai, 27 Nov 2026): gold_consolidated_fact has one row per (data_area_id, fiscal_year, fiscal_period, main_account).**
+
+A duplicate key would double a balance in every K.EPM read that sums the table. Returns each duplicated key with its count.
+
+<sub>`error` · `tests/assert_consolidated_fact_grain_unique.sql` · konsol#607</sub>
+
 ### `consolidation_core_grain_extra_is_a_partition`
 
 **konsol#348 S4 (W3): consolidation_core()'s grain_extra columns are a pure partition.**
@@ -1803,6 +1859,22 @@ With a row per intercompany partner, each got a partial running total (250 inste
 ---
 
 ## Other
+
+### `consolidated_fact_balances_hand_table`
+
+**konsol#607 (Deepak Pai, 27 Nov 2026), KA1: gold_consolidated_fact carries period_end_amount and ytd_amount beside consolidated_amount, and equals a table worked out by hand.**
+
+period_end_amount = running sum of consolidated_amount per (data_area_id = group, main_account) over (fiscal_year, fiscal_period), from inception, up to and including the row. ytd_amount        = the same running sum restarted each fiscal_year (Opening period 0 included). dense: a row for every period in epm_staging.fiscal_periods plus every period that has a movement, from the account's first movement period to the group's last period that has any row. Filler rows carry consolidated_amount 0. No rounding: the fixture's amounts are whole numbers, exact in Float64. The fixture (test_fixtures/assert_consolidated_fact_balances_hand_table.sql) seeds gold_fully_consolidated_tb and epm_staging.fiscal_periods (2025: 1, 2, 3, Closing 13; 2026: 1, 2, 3; period 0 is NOT declared: it enters only because ZZ1000 has an opening amount there). Inputs, by hand: ZZG1 ZZ1000 (cash)     2025 P0 +500 (opening); P1 ZZE1 +6 and ZZE2 +4 (two entities, one key, +10); 2026 P3 +7 ZZG1 ZZ1900 (goodwill) 2025 P1 +800 only: a balance carried for ever with no further movement ZZG1 ZZ4000 (revenue)  2025 P1 -100; P2 'entity' -50 and 'ic_elimination' +20 (two adjustment types, one key: -30); 2025 P13 +130 (year-end close reverses the year); 2026 P1 -40 ZZG2 ZZ4000            2025 P1 -60; P3 +5       ZZG2 ZZ1000  2025 P1 +300 (ZZG1's last row is 2026 P3, from ZZ1000, so every ZZG1 account runs to 2026 P3; ZZG2's last row is 2025 P3, so ZZG2 has no P13 and no 2026 rows: the bound is the GROUP's last period, not the site's. Accounts start at their first movement: ZZ4000 and ZZ1900 have no period 0 row.) Expected rows (28): group  account  year period | movement period_end    ytd ZZG1  ZZ4000  2025    1     |     -100       -100   -100 ZZG1  ZZ4000  2025    2     |      -30       -130   -130 ZZG1  ZZ4000  2025    3     |        0       -130   -130 ZZG1  ZZ4000  2025   13     |      130          0      0 ZZG1  ZZ4000  2026    1     |      -40        -40    -40 ZZG1  ZZ4000  2026    2     |        0        -40    -40 ZZG1  ZZ4000  2026    3     |        0        -40    -40 ZZG1  ZZ1900  2025    1     |      800        800    800 ZZG1  ZZ1900  2025    2     |        0        800    800 ZZG1  ZZ1900  2025    3     |        0        800    800 ZZG1  ZZ1900  2025   13     |        0        800    800 ZZG1  ZZ1900  2026    1     |        0        800      0 ZZG1  ZZ1900  2026    2     |        0        800      0 ZZG1  ZZ1900  2026    3     |        0        800      0 ZZG1  ZZ1000  2025    0     |      500        500    500 ZZG1  ZZ1000  2025    1     |       10        510    510 ZZG1  ZZ1000  2025    2     |        0        510    510 ZZG1  ZZ1000  2025    3     |        0        510    510 ZZG1  ZZ1000  2025   13     |        0        510    510 ZZG1  ZZ1000  2026    1     |        0        510      0 ZZG1  ZZ1000  2026    2     |        0        510      0 ZZG1  ZZ1000  2026    3     |        7        517      7 ZZG2  ZZ4000  2025    1     |      -60        -60    -60 ZZG2  ZZ4000  2025    2     |        0        -60    -60 ZZG2  ZZ4000  2025    3     |        5        -55    -55 ZZG2  ZZ1000  2025    1     |      300        300    300 ZZG2  ZZ1000  2025    2     |        0        300    300 ZZG2  ZZ1000  2025    3     |        0        300    300 Second hand table, group ZZG3 (konsol#607 review fix, 2 Dec 2026, decided under the standing rule and recorded on konsol#607): a site whose TB files are 'Period movement' or 'Year-to-date movement' gets NO synthesized year-end close from silver_tb_movements, so a P&L account's running sum from inception never resets. Rule: for a P&L account (silver_main_accounts.is_pnl = 1, or a journal_pnl_pseudo_accounts() code such as EQ_INCOME) period_end_amount = ytd_amount; a balance-sheet account keeps the running sum from inception. Fixture test_fixtures/assert_consolidated_fact_balances_hand_table.movement_basis.sql declares FY2025 P1, P2, Closing 13 and FY2026 P1, and posts NO row in P13: ZZG3 ZZ4000 (revenue, is_pnl 1)   2025 P1 -100; 2026 P1 -40 ZZG3 EQ_INCOME (pseudo-account)  2025 P1 -10 only ZZG3 ZZ1000 (cash, is_pnl 0)      2025 P1 +100 only Expected rows (12): group  account    year period | movement period_end    ytd ZZG3  ZZ4000     2025    1     |     -100       -100   -100 ZZG3  ZZ4000     2025    2     |        0       -100   -100 ZZG3  ZZ4000     2025   13     |        0       -100   -100 ZZG3  ZZ4000     2026    1     |      -40        -40    -40   (the running sum from inception read -140) ZZG3  EQ_INCOME  2025    1     |      -10        -10    -10 ZZG3  EQ_INCOME  2025    2     |        0        -10    -10 ZZG3  EQ_INCOME  2025   13     |        0        -10    -10 ZZG3  EQ_INCOME  2026    1     |        0          0      0   (the running sum from inception read -10) ZZG3  ZZ1000     2025    1     |      100        100    100 ZZG3  ZZ1000     2025    2     |        0        100    100 ZZG3  ZZ1000     2025   13     |        0        100    100 ZZG3  ZZ1000     2026    1     |        0        100      0   (balance sheet: carried, not reset) The first table is unchanged by the rule: its fixture now declares ZZ4000 P&L (is_pnl 1) and ZZ1000, ZZ1900 balance sheet, and every ZZ4000 row already had period_end = ytd (the P13 +130 closes FY2025 to 0, so both measures read 0 at P13 and -40 from 2026 P1). A multiset diff (UNION ALL + GROUP BY with +1/-1, never count() over EXCEPT, konsolidat#361) names every row that differs: net +1 expected and missing, -1 produced and not expected. Red before the model change: gold_consolidated_fact has no period_end_amount column, so this test errors. ZZG3 is red on the running-sum-only model (e2b0bd4): ZZ4000 and EQ_INCOME at 2026 P1, 4 results. Vacuous where the fixtures' groups are absent (every real site, and the full CI build): no expected row is built and only the fixtures' groups (ZZG1, ZZG2, ZZG3) are read; each table is expected only when its own group is present. Other fixtures and the full builds load ZZ groups of their own, which a 'ZZ%' read flagged as produced and not expected (KA2's first CI run). Not a `fixture_only_tests` test: that var is ON in ci_full_build.py's full builds (see assert_latest_estimate_hand_table).
+
+<sub>`error` · `tests/assert_consolidated_fact_balances_hand_table.sql` · konsol#607 konsolidat#361</sub>
+
+### `consolidated_pnl_year_closed`
+
+**konsol#607 review fix (2 Dec 2026, decided under the standing rule, recorded on konsol#607).**
+
+gold_consolidated_fact reads a P&L account's period_end_amount as its ytd_amount, so the P&L restarts each fiscal year whatever the TB basis. Retained earnings is a balance-sheet account and keeps its running sum from inception: it holds a year's result only when something CLOSED the year into it. silver_tb_movements synthesizes that close (movement_kind 'year_end_close') only for 'Period-end balance' entity-years. A member that files 'Period movement' or 'Year-to-date movement' (or an undeclared basis, read as a movement) is closed only if the source ERP posts the close itself, as activity: then its P&L nets to 0 over the year. One row per (consolidation group, fiscal year) where * the year is completed: a LATER fiscal year exists in the group's entity layer (journal_close_years(), the rule the journal close and assert_journal_pnl_closed_at_year_end use), and * some member entity's basis for the year (its last period's amount_basis in silver_tb_movements) is not 'Period-end balance', and * that entity has no 'year_end_close' row for the year, and * its P&L is still open: some P&L key (silver_main_accounts.is_pnl = 1; account x partner) sums over the year to more than materiality_floor() in absolute value (one shared floor, konsolidat#209). A year the ERP closed nets to 0 and is not named. The entities column lists the open members. Warn severity: the P&L accounts still read the right year to date; what is wrong is the balance sheet, whose retained earnings lacks that year's result. Fixture: test_fixtures/assert_consolidated_pnl_year_closed.must_flag.sql
+
+<sub>`warn` · `tests/assert_consolidated_pnl_year_closed.sql` · konsol#607 konsolidat#209</sub>
 
 ### `consolidation_journal_names_every_journal`
 

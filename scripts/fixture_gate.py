@@ -101,7 +101,11 @@ DIM_VARS = fixture_dimension_vars()
 #: none. Their budget rows name dim_cost_center / dim_department, but the fixture
 #: ALTERs those columns onto the input table itself and every value the zero pass
 #: relies on is the entity/account/period grain, so they run unchanged.
-ZERO_DIM_FIXTURES = ("variance_budget_scenario.sql", "variance_node_two_budgets.sql")
+#: konsol#269 option E stage C: the allocated P&L fact renders one column per budget
+#: dimension, so its built fixture runs again with none declared to show the view still
+#: compiles and its test compares NULL with NULL.
+ZERO_DIM_FIXTURES = ("variance_budget_scenario.sql", "variance_node_two_budgets.sql",
+                     "assert_cost_allocation_pnl_fact_matches_table.sql")
 #: konsol#348 S4 (W3 review): a fixture-only test (fixture_only_tests(), the
 #: ones carrying config(enabled=var('fixture_only_tests', false))) is enabled
 #: only for a fixture that names it, in an `expect` line or by its file name
