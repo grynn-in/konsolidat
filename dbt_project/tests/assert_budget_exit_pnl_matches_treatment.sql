@@ -7,15 +7,17 @@
 --
 -- Scope. Every exit event (G, E, P) of gold_budget_ownership_exits whose method before is 'full' or
 -- 'proportional', in a group whose root row (data_area_id = '') declares budget_exit_treatment exactly
--- 'Follow ownership', with an end_date that falls inside P before P's last day (a mid-period exit; an exit on a
--- period's last day removes no days). P's span is the declared Regular period (epm_staging.fiscal_periods). Each
+-- 'Follow ownership', with an end that cut P inside P before P's last day (a mid-period exit; an exit on a
+-- period's last day removes no days). The cut is the end of the link whose ending took E out of the group,
+-- re-derived from the sources: a link end a successor or a transfer continues, a method change and a lapsed
+-- declaration cut nothing (konsolidat#652 review, finding 1). P's span is the declared Regular period (epm_staging.fiscal_periods). Each
 -- (scenario, cycle, layer) the budget holds E in at P whose Cycle's fiscal year is P's year is its own consolidation.
 --
 -- The rule, per P&L account (silver_main_accounts.is_pnl = 1) of E: the amount in P, summed over EVERY layer of
 -- gold_fully_consolidated_budget, must equal the entity layer's amount in P (gold_consolidated_budget_tb,
 -- group_amount) times keep, within materiality_floor():
---   'Pro-rate by days'   keep = 1 - f, f = partial_period_removed_fraction('disposal', end_date, P start, P end)
---                        = the days after end_date / the days of P (the end_date day stays with the group);
+--   'Pro-rate by days'   keep = 1 - f, f = partial_period_removed_fraction('disposal', cut, P start, P end)
+--                        = the days after the cut / the days of P (the day of the cut stays with the group);
 --   'Whole period'       keep = 1 (the disposal journal posts no line 105);
 --   'Stub trial balance' keep = 1: there is no budget stub, so a stub is the whole period, BY DECISION (Q3 a). The
 --                        disposal journal also posts no line 105 for it (the uploaded period is the stub, unscaled).
@@ -59,23 +61,37 @@ periods as (
     group by p_year, p_period
 ),
 
-{# a mid-period exit: end_date inside P, before P's last day. keep is what is left of P's P&L #}
-exits as (
+{# The end that cut P, re-derived from the sources (konsolidat#652 review, finding 1; macros/exit_cause_ends.sql): a
+   link end on E's chain that no other Ownership Period on the same node picks up the next day, inside P's span and
+   before P's last day; the latest wins. A transfer, a method change or a lapsed declaration cuts nothing. #}
+{# a mid-period exit: the end that cut P inside P, before P's last day #}
+exit_cuts as (
     select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
         toUInt16(x.fiscal_year) as exit_year, toUInt16(x.fiscal_period) as exit_period,
-        p.partial_period_treatment as treatment, p.exit_account as exit_account, p.disposal_account as disposal_account,
-        if(p.partial_period_treatment = 'Pro-rate by days',
-           1 - {{ partial_period_removed_fraction('disposal', 'x.end_date', 'pe.period_start', 'pe.period_end') }},
-           toFloat64(1)) as keep
+        any(p.partial_period_treatment) as treatment, any(p.exit_account) as exit_account,
+        any(p.disposal_account) as disposal_account,
+        any(pe.period_start) as span_start, any(pe.period_end) as span_end,
+        max(ce.ended_on) as cut_on
     from {{ ref('gold_budget_ownership_exits') }} as x
     inner join policy as p
         on p.consolidation_group = x.consolidation_group
     inner join periods as pe
         on pe.p_year = toUInt16(x.fiscal_year) and pe.p_period = toUInt16(x.fiscal_period)
+    inner join {{ exit_cause_ends_from_sources() }} as ce
+        on ce.g = x.consolidation_group and ce.e = x.data_area_id
     where p.budget_exit_treatment = 'Follow ownership'
       and x.method_before in ('full', 'proportional')
-      and x.end_date is not null
-      and x.end_date >= pe.period_start and x.end_date < pe.period_end
+      and ce.ended_on >= pe.period_start and ce.ended_on < pe.period_end
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
+),
+
+{# keep is what is left of P's P&L #}
+exits as (
+    select consolidation_group, data_area_id, exit_year, exit_period, treatment, exit_account, disposal_account,
+        if(treatment = 'Pro-rate by days',
+           1 - {{ partial_period_removed_fraction('disposal', 'cut_on', 'span_start', 'span_end') }},
+           toFloat64(1)) as keep
+    from exit_cuts
 ),
 
 {# the consolidations the budget holds E in at P, with the Cycle's fiscal year = P's year #}

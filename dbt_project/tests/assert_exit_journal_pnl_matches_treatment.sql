@@ -11,12 +11,14 @@
 
    Scope: every exit event (G, E, P) of gold_ownership_exits whose method before is 'full' or 'proportional', in
    a group whose root row (data_area_id = '') declares partial_period_treatment exactly 'Pro-rate by days', with an
-   end_date inside P before P's last day. 'Whole period', 'Stub trial balance' (the uploaded period is the stub,
+   end that cut P inside P before P's last day. 'Whole period', 'Stub trial balance' (the uploaded period is the stub,
    used unscaled, as the disposal journal), an undeclared treatment and an exit on P's last day expect no line.
    The rule, per P&L account of E in P, the slices summed (gold_consolidated_trial_balance, group_amount; the journal
    has no dimension column on main, so the test reads none and flags instead of erroring):
-       expected = -(group_amount x f),  f = the days after end_date / the days of P (the end_date day stays with
+       expected = -(group_amount x f),  f = the days after the cut / the days of P (the day of the cut stays with
        the group).
+   The cut is the end of the link whose ending took E out of the group, re-derived from the sources below; a link
+   end a successor or a transfer continues, a method change and a lapsed declaration cut nothing.
    The model's amount is the lines of gold_ownership_exit_journal with account_role 'post_exit_pnl' (line 106;
    line 105 of this journal is the equity-method investment). Fixtures: assert_exit_journal_pnl_matches_treatment.*.sql. #}
 with policy as (
@@ -35,19 +37,31 @@ periods as (
     group by p_year, p_period
 ),
 
-exits as (
+{# The end that cut P, re-derived from the sources (konsolidat#652 review, finding 1; macros/exit_cause_ends.sql): a
+   link end on E's chain that no other Ownership Period on the same node picks up the next day, inside P's span and
+   before P's last day; the latest wins. A transfer, a method change or a lapsed declaration cuts nothing. #}
+exit_cuts as (
     select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
         toUInt16(x.fiscal_year) as p_year, toUInt16(x.fiscal_period) as p_period,
-        toFloat64(dateDiff('day', x.end_date, pe.period_end)) / (dateDiff('day', pe.period_start, pe.period_end) + 1) as removed
+        any(pe.period_start) as span_start, any(pe.period_end) as span_end,
+        max(ce.ended_on) as cut_on
     from {{ ref('gold_ownership_exits') }} as x
     inner join policy as p
         on p.consolidation_group = x.consolidation_group
     inner join periods as pe
         on pe.p_year = toUInt16(x.fiscal_year) and pe.p_period = toUInt16(x.fiscal_period)
+    inner join {{ exit_cause_ends_from_sources() }} as ce
+        on ce.g = x.consolidation_group and ce.e = x.data_area_id
     where p.partial_period_treatment = 'Pro-rate by days'
       and x.method_before in ('full', 'proportional')
-      and x.end_date is not null
-      and x.end_date >= pe.period_start and x.end_date < pe.period_end
+      and ce.ended_on >= pe.period_start and ce.ended_on < pe.period_end
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
+),
+
+exits as (
+    select consolidation_group, data_area_id, p_year, p_period,
+        toFloat64(dateDiff('day', cut_on, span_end)) / (dateDiff('day', span_start, span_end) + 1) as removed
+    from exit_cuts
 ),
 
 pnl_accounts as (
