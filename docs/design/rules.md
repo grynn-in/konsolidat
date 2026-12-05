@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **253** |
-| carrying their reasoning | 227 |
-| citing the issue that caused them | 227 |
+| assertions | **254** |
+| carrying their reasoning | 228 |
+| citing the issue that caused them | 228 |
 | severity `warn` (reports, does not stop a build) | 34 |
-| severity `error` (stops the build, and its children) | 219 |
+| severity `error` (stops the build, and its children) | 220 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -31,7 +31,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Intercompany](#intercompany) — 20
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
-- [Reporting hierarchies](#reporting-hierarchies) — 10
+- [Reporting hierarchies](#reporting-hierarchies) — 11
 - [Budget, forecast and variance](#budget-forecast-and-variance) — 54
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
@@ -1020,6 +1020,14 @@ A1 (#119) asserted that under an orchestrator scope close every row in the WHOLE
 
 ## Reporting hierarchies
 
+### `cost_allocation_pnl_node_ties_to_fact`
+
+**konsol#657 option A: the allocated P&L rolled up to a reporting hierarchy node ties to the fact at the leaves.**
+
+At every leaf node (hierarchy_is_group = 0) of one hierarchy and dimension, the node model's booked_amount, allocated_amount and after_amount per (scenario, entity, year, period, account, currency) must equal the fact's over the rows whose allocation_dimension IS that dimension and whose member is that leaf. Per leaf, not summed over the leaves (gold_budget_at_hierarchy_node's test sums them): an amount moved from one leaf to another would pass a summed comparison. The fact here is gold_cost_allocation_pnl, which the view K.EPM reads flat (gold_cost_allocation_pnl_fact) mirrors row for row (assert_cost_allocation_pnl_fact_matches_table): so a leaf node reads the flat read's number. The expected side gates on the dimension as the model must: a slice allocated on another dimension that shares a member code with a leaf of this tree is not that leaf's. A model that joined on the member code alone would sum both slices at the leaf and fail here (fixture pnl_node_dimension_gated.sql: ZZSA on dim_cost_center 875 and on dim_department 300; the cost-centre node must read 875, the department node 300). Currency is in the key, so two currencies never meet in one comparison; the Unassigned member ('') reaches no node and is left out of both sides. konsolidat#220: a code may be a leaf in several dated tranches; a fact row matches only the leaf tranche whose window covers its period's end_date (declared calendar, epm_staging.fiscal_periods; an undeclared period drops out of both sides). Output aliases differ from the joined columns' names: ClickHouse strips the qualifier from the left table's columns in a join, so a same-named alias would shadow them. One row per mismatched key; error severity. Fixtures: dbt_project/test_fixtures/pnl_node_dimension_gated.sql, assert_cost_allocation_pnl_node_ties_to_fact.must_flag.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_pnl_node_ties_to_fact.sql` · konsol#657 konsolidat#220</sub>
+
 ### `forecast_current_at_node_ties_to_rollup`
 
 **konsol#348 S6 pair A review M2 (S6-Q1 b, decided by Deepak Pai, 17 Nov 2026): gold_forecast_current_at_hierarchy_node is gold_budget_at_hierarchy_node narrowed to each forecast pair's DECLARED current round, and nothing else.**
@@ -1070,9 +1078,9 @@ Each selects it from the leaf closure (lc) in a join whose other side (the long 
 
 **konsolidat#189 PR3 (konsol#348, decision QA3 a): every period a hierarchy-node model carries is a period konsol's fiscal calendar declares (epm_staging.fiscal_periods).**
 
-The node models date a period by its declared calendar, and they used to fall back, for a period the calendar does not list, to the last day of the calendar month the period number names. That date is invented: an April-March year's P5 is August, not May, and a period with no declaration has no true date. Each node model now inner-joins the declared periods, so an undeclared period drops out of them silently. This test does NOT turn that drop into a failure: the models and the test read the same declared-period key set, so a row a model builds is declared by construction. The guards that fail the build on an undeclared period are upstream, where the row is kept: assert_trial_balance_period_declared (gold_trial_balance keeps the row) and assert_budget_period_declared (the raw budget lines and gold_spread_budget). What this test is: a regression pin. It fails only when a future change to a node model lets an undeclared period through (a LEFT JOIN, a coalesce, a guessed date); its must_flag fixture seeds the node tables directly to prove it can. One row per (model, fiscal_year, fiscal_period) that a node model carries and the calendar does not declare. Models: gold_tb_at_hierarchy_node, gold_unassigned_hierarchy_members, gold_budget_at_hierarchy_node, gold_variance_at_hierarchy_node. Fixtures: dbt_project/test_fixtures/assert_hierarchy_node_period_declared*.sql.
+The node models date a period by its declared calendar, and they used to fall back, for a period the calendar does not list, to the last day of the calendar month the period number names. That date is invented: an April-March year's P5 is August, not May, and a period with no declaration has no true date. Each node model now inner-joins the declared periods, so an undeclared period drops out of them silently. This test does NOT turn that drop into a failure: the models and the test read the same declared-period key set, so a row a model builds is declared by construction. The guards that fail the build on an undeclared period are upstream, where the row is kept: assert_trial_balance_period_declared (gold_trial_balance keeps the row) and assert_budget_period_declared (the raw budget lines and gold_spread_budget). What this test is: a regression pin. It fails only when a future change to a node model lets an undeclared period through (a LEFT JOIN, a coalesce, a guessed date); its must_flag fixture seeds the node tables directly to prove it can. One row per (model, fiscal_year, fiscal_period) that a node model carries and the calendar does not declare. Models: gold_tb_at_hierarchy_node, gold_unassigned_hierarchy_members, gold_budget_at_hierarchy_node, gold_variance_at_hierarchy_node, gold_cost_allocation_pnl_at_hierarchy_node (konsol#657). Fixtures: dbt_project/test_fixtures/assert_hierarchy_node_period_declared*.sql.
 
-<sub>`error (default)` · `tests/assert_hierarchy_node_period_declared.sql` · konsol#348 konsolidat#189</sub>
+<sub>`error (default)` · `tests/assert_hierarchy_node_period_declared.sql` · konsol#348 konsol#657 konsolidat#189</sub>
 
 ### `tree_node_reached_by_links`
 

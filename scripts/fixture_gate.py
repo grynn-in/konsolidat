@@ -104,8 +104,12 @@ DIM_VARS = fixture_dimension_vars()
 #: konsol#269 option E stage C: the allocated P&L fact renders one column per budget
 #: dimension, so its built fixture runs again with none declared to show the view still
 #: compiles and its test compares NULL with NULL.
+#: konsol#657 option A: the allocated P&L rollup to hierarchy nodes renders the same per-dimension
+#: columns, so its built fixture runs again with none declared: the model still builds and its
+#: tie-out test, which reads no dimension column, still passes.
 ZERO_DIM_FIXTURES = ("variance_budget_scenario.sql", "variance_node_two_budgets.sql",
-                     "assert_cost_allocation_pnl_fact_matches_table.sql")
+                     "assert_cost_allocation_pnl_fact_matches_table.sql",
+                     "pnl_node_dimension_gated.sql")
 #: konsol#348 S4 (W3 review): a fixture-only test (fixture_only_tests(), the
 #: ones carrying config(enabled=var('fixture_only_tests', false))) is enabled
 #: only for a fixture that names it, in an `expect` line or by its file name

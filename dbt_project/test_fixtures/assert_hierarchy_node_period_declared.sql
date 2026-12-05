@@ -1,5 +1,7 @@
--- gate: build gold_reporting_hierarchy gold_reporting_hierarchy_closure gold_tb_at_hierarchy_node gold_unassigned_hierarchy_members gold_budget_at_hierarchy_node gold_variance_at_hierarchy_node assert_hierarchy_node_period_declared
+-- gate: build gold_reporting_hierarchy gold_reporting_hierarchy_closure gold_tb_at_hierarchy_node gold_unassigned_hierarchy_members gold_budget_at_hierarchy_node gold_variance_at_hierarchy_node gold_cost_allocation_pnl_at_hierarchy_node assert_hierarchy_node_period_declared
 -- gate: expect assert_hierarchy_node_period_declared pass
+-- konsol#657: gold_cost_allocation_pnl_at_hierarchy_node is a node model too, built here from its seeded
+-- input, named so it exists, empty: epm_gold.gold_cost_allocation_pnl.
 -- konsolidat#189 PR3 (konsol#348, QA3 a): must PASS once the hierarchy-node models inner-join the declared
 -- periods. The calendar declares FY2026 P1 only; the trial balance carries a row in FY2026 P5, which is
 -- undeclared. Today the node model dates P5 at the last day of calendar May (the macro fallback) and emits

@@ -6,11 +6,12 @@
    select by its plain name. One row per model with no column named
    hierarchy_dimension. #}
 
-{% set node_models = ['gold_variance_at_hierarchy_node', 'gold_tb_at_hierarchy_node', 'gold_budget_at_hierarchy_node'] %}
+{% set node_models = ['gold_variance_at_hierarchy_node', 'gold_tb_at_hierarchy_node', 'gold_budget_at_hierarchy_node', 'gold_cost_allocation_pnl_at_hierarchy_node'] %}
 {# the refs below sit behind `execute`, so declare them for the DAG #}
 -- depends_on: {{ ref('gold_variance_at_hierarchy_node') }}
 -- depends_on: {{ ref('gold_tb_at_hierarchy_node') }}
 -- depends_on: {{ ref('gold_budget_at_hierarchy_node') }}
+-- depends_on: {{ ref('gold_cost_allocation_pnl_at_hierarchy_node') }}
 
 {% set missing = [] %}
 {% if execute %}
