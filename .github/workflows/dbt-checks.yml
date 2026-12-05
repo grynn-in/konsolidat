@@ -47,9 +47,7 @@ on:
       - 'scripts/fixture_gate.py'
       - 'tests/test_ci_full_build.py'
       - 'tests/integration/**'
-      - 'scripts/report_subsections.py'
-      - 'scripts/build_consolidation_report.py'
-      - 'tests/test_report_subsections.py'
+      - 'tests/test_report_script_retired.py'
       - 'tests/test_gold_domain_coverage.py'
   pull_request:
     paths:
@@ -96,9 +94,7 @@ on:
       - 'scripts/fixture_gate.py'
       - 'tests/test_ci_full_build.py'
       - 'tests/integration/**'
-      - 'scripts/report_subsections.py'
-      - 'scripts/build_consolidation_report.py'
-      - 'tests/test_report_subsections.py'
+      - 'tests/test_report_script_retired.py'
       - 'tests/test_gold_domain_coverage.py'
   workflow_dispatch:
 
@@ -303,11 +299,10 @@ jobs:
       # zero-dimension case (konsolidat#220) and fails on a skipped test.
       - name: full-build job builds everything and fails on a skip
         run: python -m unittest -v tests.test_ci_full_build
-      # konsolidat#185: the consolidation report takes its sub-sections from
-      # the chart's declared sub_section, and names every account it had to
-      # place by account-number prefix instead.
-      - name: report sub-sections come from the chart, not the account number
-        run: python -m unittest -v tests.test_report_subsections
+      # konsolidat#169 + #170 (decided by Deepak Pai, 27 Nov 2026): the
+      # consolidation report script is retired; nothing may name it again.
+      - name: the consolidation report script stays retired
+        run: python -m unittest -v tests.test_report_script_retired
 
   full-build:
     name: full build + assertions on a throwaway ClickHouse
