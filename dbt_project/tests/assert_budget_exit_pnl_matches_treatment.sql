@@ -52,11 +52,11 @@ with policy as (
 ),
 
 periods as (
-    select toUInt16(fiscal_year) as fiscal_year, toUInt16(fiscal_period) as fiscal_period,
-        min(start_date) as period_start, max(end_date) as period_end
-    from {{ source('epm_staging', 'fiscal_periods') }}
-    where period_type = 'Regular'
-    group by fiscal_year, fiscal_period
+    select toUInt16(fp.fiscal_year) as p_year, toUInt16(fp.fiscal_period) as p_period,
+        min(fp.start_date) as period_start, max(fp.end_date) as period_end
+    from {{ source('epm_staging', 'fiscal_periods') }} as fp
+    where fp.period_type = 'Regular'
+    group by p_year, p_period
 ),
 
 {# a mid-period exit: end_date inside P, before P's last day. keep is what is left of P's P&L #}
@@ -71,7 +71,7 @@ exits as (
     inner join policy as p
         on p.consolidation_group = x.consolidation_group
     inner join periods as pe
-        on pe.fiscal_year = toUInt16(x.fiscal_year) and pe.fiscal_period = toUInt16(x.fiscal_period)
+        on pe.p_year = toUInt16(x.fiscal_year) and pe.p_period = toUInt16(x.fiscal_period)
     where p.budget_exit_treatment = 'Follow ownership'
       and x.method_before in ('full', 'proportional')
       and x.end_date is not null
