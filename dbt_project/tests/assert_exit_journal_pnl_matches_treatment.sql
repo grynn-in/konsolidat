@@ -1,0 +1,102 @@
+{# konsolidat#652 (konsol#652): the exit period's P&L of a bare ownership exit follows the group root's declared
+   partial_period_treatment, as the disposal journal's line 105 does for a Business Disposal.
+   Decided by Deepak Pai: 10 Nov 2026 (#171 Q1 A, Q2 C: the exit-period P&L follows the declared treatment,
+   IFRS 10.B88).
+   Severity ERROR (the dbt default): a P&L that keeps the days after the entity left the group is a wrong
+   consolidated figure.
+
+   The expectation is computed here from the sources, never through partial_period_removed_fraction(): P's
+   declared span is re-derived from epm_staging.fiscal_periods (the Regular period), so the model and this test
+   cannot share a mistake.
+
+   Scope: every exit event (G, E, P) of gold_ownership_exits whose method before is 'full' or 'proportional', in
+   a group whose root row (data_area_id = '') declares partial_period_treatment exactly 'Pro-rate by days', with an
+   end_date inside P before P's last day. 'Whole period', 'Stub trial balance' (the uploaded period is the stub,
+   used unscaled, as the disposal journal), an undeclared treatment and an exit on P's last day expect no line.
+   The rule, per P&L account and dimension slice of E in P (gold_consolidated_trial_balance, group_amount):
+       expected = -(group_amount x f),  f = the days after end_date / the days of P (the end_date day stays with
+       the group).
+   The model's amount is the lines of gold_ownership_exit_journal with account_role 'post_exit_pnl' (line 106;
+   line 105 of this journal is the equity-method investment). Fixtures: assert_exit_journal_pnl_matches_treatment.*.sql. #}
+with policy as (
+    select consolidation_group,
+        any(partial_period_treatment) as partial_period_treatment
+    from {{ source('epm_gold', 'consolidation_groups') }}
+    where data_area_id = ''
+    group by consolidation_group
+),
+
+periods as (
+    select toUInt16(fiscal_year) as p_year, toUInt16(fiscal_period) as p_period,
+        min(start_date) as period_start, max(end_date) as period_end
+    from {{ source('epm_staging', 'fiscal_periods') }}
+    where period_type = 'Regular'
+    group by p_year, p_period
+),
+
+exits as (
+    select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
+        toUInt16(x.fiscal_year) as p_year, toUInt16(x.fiscal_period) as p_period,
+        toFloat64(dateDiff('day', x.end_date, pe.period_end)) / (dateDiff('day', pe.period_start, pe.period_end) + 1) as removed
+    from {{ ref('gold_ownership_exits') }} as x
+    inner join policy as p
+        on p.consolidation_group = x.consolidation_group
+    inner join periods as pe
+        on pe.p_year = toUInt16(x.fiscal_year) and pe.p_period = toUInt16(x.fiscal_period)
+    where p.partial_period_treatment = 'Pro-rate by days'
+      and x.method_before in ('full', 'proportional')
+      and x.end_date is not null
+      and x.end_date >= pe.period_start and x.end_date < pe.period_end
+),
+
+pnl_accounts as (
+    select main_account_id
+    from {{ ref('silver_main_accounts') }}
+    group by main_account_id
+    having max(is_pnl) = 1
+),
+
+expected as (
+    select c.consolidation_group as consolidation_group, c.data_area_id as data_area_id,
+        c.p_year as p_year, c.p_period as p_period, c.main_account as main_account,
+        {{ dim_select(prefix='c.', trailing=true) }}
+        -(sum(c.group_amount) * any(x.removed)) as expected_amount, toFloat64(0) as actual_amount
+    from (
+        select consolidation_group, data_area_id, toUInt16(fiscal_year) as p_year, toUInt16(fiscal_period) as p_period,
+            main_account, {{ dim_select(trailing=true) }}
+            toFloat64(coalesce(group_amount, 0.0)) as group_amount
+        from {{ ref('gold_consolidated_trial_balance') }}
+        where is_pnl = 1
+    ) as c
+    inner join exits as x
+        on x.consolidation_group = c.consolidation_group and x.data_area_id = c.data_area_id
+        and x.p_year = c.p_year and x.p_period = c.p_period
+    group by c.consolidation_group, c.data_area_id, c.p_year, c.p_period, c.main_account
+             {{ dim_group_by(prefix='c.', leading=true) }}
+),
+
+actual as (
+    select consolidation_group, data_area_id, toUInt16(fiscal_year) as p_year, toUInt16(fiscal_period) as p_period,
+        main_account,
+        {{ dim_select(trailing=true) }}
+        toFloat64(0) as expected_amount, sum(toFloat64(adjustment_amount)) as actual_amount
+    from {{ ref('gold_ownership_exit_journal') }}
+    where account_role = 'post_exit_pnl'
+      and main_account in (select main_account_id from pnl_accounts)
+    group by consolidation_group, data_area_id, p_year, p_period, main_account
+             {{ dim_group_by(leading=true) }}
+),
+
+both_sides as (
+    select * from expected
+    union all
+    select * from actual
+)
+
+select 'exit-period P&L does not follow the treatment' as check_name,
+    consolidation_group, data_area_id as exited_entity, p_year, p_period, main_account,
+    {{ dim_select(trailing=true) }}
+    sum(expected_amount) as expected_total, sum(actual_amount) as actual_total
+from both_sides
+group by consolidation_group, data_area_id, p_year, p_period, main_account{{ dim_group_by(leading=true) }}
+having abs(actual_total - expected_total) > {{ materiality_floor() }}
