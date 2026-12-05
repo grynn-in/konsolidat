@@ -103,5 +103,132 @@ class TheDomainCheckDescribesHandMaintainedTags(unittest.TestCase):
         self.assertIn("konsol#167", text)
 
 
+# --- review of konsolidat#420 -------------------------------------------------
+
+MAKEFILE = os.path.join(ROOT, "Makefile")
+COMPOSE_FILES = sorted(
+    [p for p in os.listdir(ROOT) if re.match(r"docker-compose.*\.ya?ml$", p)]
+    + [os.path.join("docker", "demo", p) for p in os.listdir(os.path.join(ROOT, "docker", "demo"))
+       if re.match(r"docker-compose.*\.ya?ml$", p)])
+SHELL_CALLERS = [DEPLOY, DEMO, MAKEFILE] + sorted(
+    os.path.join(ROOT, "scripts", p) for p in os.listdir(os.path.join(ROOT, "scripts")) if p.endswith(".sh"))
+#: dbt verbs that build nothing and may run without the declaration.
+NON_BUILDING_VERBS = ("show", "compile", "parse", "ls", "list", "debug", "deps", "clean", "docs")
+
+
+def _compose_dbt_init_block(text):
+    """The lines of the top-level `dbt_init:` service block, or []."""
+    lines = text.splitlines()
+    out, inside = [], False
+    for line in lines:
+        if re.match(r"^  dbt_init:\s*$", line):
+            inside = True
+            continue
+        if inside:
+            if line.strip() and not line.startswith("    "):
+                break
+            out.append(line)
+    return out
+
+
+def _invocations(text):
+    """Lines that invoke dbt_init or dbt build/run, with shell variables that
+    hold a dbt_init command expanded to the lines that use them."""
+    def code(line):
+        """The line without its quoted strings and its comment: a message, a
+        `step="dbt build"` label or a Makefile `##` help text is not a call."""
+        line = re.sub(r"\"[^\"]*\"|'[^']*'", '""', line)
+        return line.split("#", 1)[0]
+
+    lines = [l for l in text.splitlines() if code(l).strip()]
+    out = []
+    for line in lines:
+        m = re.match(r"^([A-Z_]+)=.*dbt_init", line)
+        if m:
+            var = m.group(1)
+            out += [l for l in lines if f"${var}" in l or f"${{{var}}}" in l]
+            continue
+        if ("dbt_init" in code(line) and re.search(r"\brun\b", code(line))) \
+                or re.search(r"\bdbt (build|run)\b", code(line)):
+            out.append(line)
+    return out
+
+
+class NoBuildAtTheDefaultsAnywhere(unittest.TestCase):
+    """Review of #420: docker-compose's dbt_init kept `command: ["build", ...]`
+    with no --vars, so `make up`, `make dbt` and a hand
+    `docker compose run dbt_init` built at the product defaults. The service
+    has no default command; every caller passes the verb and the declaration."""
+
+    def test_compose_dbt_init_has_no_default_command(self):
+        self.assertTrue(COMPOSE_FILES)
+        for rel in COMPOSE_FILES:
+            block = _compose_dbt_init_block(_read(os.path.join(ROOT, rel)))
+            offending = [l for l in block if re.match(r"^\s+command:", l)]
+            self.assertEqual(offending, [], f"{rel}: dbt_init has a default command; a bare run would build at the defaults")
+
+    def test_every_dbt_init_or_dbt_build_invocation_passes_vars(self):
+        problems = []
+        for path in SHELL_CALLERS:
+            if not os.path.isfile(path):
+                continue
+            for line in _invocations(_read(path)):
+                if "--vars" in line:
+                    continue
+                verb = re.search(r"dbt_init\s+(\w+)|\$\{?[A-Z_]+\}?\s+(\w+)", line)
+                verb = (verb.group(1) or verb.group(2)) if verb else None
+                if verb in NON_BUILDING_VERBS:
+                    continue
+                problems.append(f"{os.path.relpath(path, ROOT)}: {line.strip()}")
+        self.assertEqual(problems, [], "dbt would build at the product defaults here:\n  " + "\n  ".join(problems))
+
+
+class TheDeclarationsErrorsAreKept(unittest.TestCase):
+    """Review of #420: bench's stderr went to /dev/null, so a failed read of the
+    declaration said only "printed nothing". It is captured and shown."""
+
+    def _check(self, path):
+        text = _read(path)
+        for line in text.splitlines():
+            if PRINTER in line and "$(" in line and not line.lstrip().startswith("#"):
+                self.assertNotIn("2>/dev/null", line, f"{os.path.relpath(path, ROOT)} discards bench's stderr: {line.strip()}")
+                self.assertRegex(line, r"2>\s*\"?\$", f"{os.path.relpath(path, ROOT)} must capture bench's stderr to a file: {line.strip()}")
+        self.assertRegex(text, r"tail -n? ?\d+ \"?\$\{?[A-Za-z_]*(ERR|err)", "the captured stderr's tail is printed when the read fails")
+
+    def test_deploy(self):
+        self._check(DEPLOY)
+
+    def test_demo(self):
+        self._check(DEMO)
+
+
+class TheUpgradePathIsEnforced(unittest.TestCase):
+    """Review of #420: an existing stack's checkout still carries the spliced
+    konsol-managed block as an uncommitted edit. deploy.sh stops before Step 1
+    and names the one command that clears it."""
+
+    def test_deploy_refuses_a_spliced_project_file(self):
+        text = _read(DEPLOY)
+        guard = re.search(r'grep -q[a-zA-Z]* ["\']?konsol-managed["\']? dbt_project/dbt_project\.yml', text)
+        self.assertIsNotNone(guard, "deploy.sh does not check dbt_project.yml for a konsol-managed splice")
+        after = text[guard.end():guard.end() + 1200]
+        self.assertIn("git checkout -- dbt_project/dbt_project.yml", after)
+        self.assertRegex(after, r"exit 1")
+        self.assertLess(guard.start(), text.index("Step 1/5"), "the check runs before Step 1")
+
+
+class TheShippedCalendarDeclaresNoExtraPeriod(unittest.TestCase):
+    """Review of #420, konsol#287 principle: a run without --vars gets no
+    undeclared calendar. konsol always passes fiscal_extra_periods, [] when the
+    site declares none; the committed default is the same []."""
+
+    def test_fiscal_extra_periods_default_is_empty(self):
+        text = _read(PROJECT_YML)
+        block = text.split("\nvars:\n", 1)[1].split("\nmodels:\n", 1)[0]
+        m = re.search(r"^  fiscal_extra_periods:(.*?)(?=^  [a-z_]+:|\Z)", block, re.S | re.M)
+        self.assertIsNotNone(m, "no fiscal_extra_periods key under vars")
+        self.assertEqual(m.group(1).strip(), "[]", "dbt_project.yml ships an example calendar (periods 0/13)")
+
+
 if __name__ == "__main__":
     unittest.main()
