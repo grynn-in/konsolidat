@@ -1,10 +1,11 @@
 """konsol#287: konsolidat ships no dimensions.
 
 Decided by Deepak Pai, 17 Sep 2026: konsol ships no Dimensions; each site
-declares its own. konsol writes the site's declaration into the konsol-managed
-block of dbt_project.yml. What the repository carries in that block is
-therefore the default for any build konsol has not yet configured: a fresh
-stack, a CI job, a scratch copy. Until konsol#287 it named three dimensions
+declares its own. konsol passes the site's declaration as --vars on every
+build it runs (konsol#167, 27 Nov 2026; before that it wrote it into a
+konsol-managed block of this file). What the repository carries under vars is
+therefore the default for any build that passes none: a fresh stack, a CI
+job, a scratch copy, a hand-run dbt. Until konsol#287 it named three dimensions
 (business unit, cost centre, department) that encoded one customer's chart,
 and the canonical ERP union selected the same three by name.
 
@@ -65,8 +66,6 @@ FIXTURE_DBT_CALLERS = (
     "tests/integration/conftest.py",
     "tests/integration/test_orchestrator_filters.py",
 )
-MANAGED_BEGIN = "# --- BEGIN konsol-managed vars"
-MANAGED_END = "# --- END konsol-managed vars ---"
 DIM_RE = re.compile(r"\bdim_[a-z0-9_]+")
 
 
@@ -88,15 +87,15 @@ def _macro_names():
 
 
 class ShippedDefaultDeclaresNoDimension(unittest.TestCase):
-    def test_the_managed_dimensions_default_is_empty(self):
+    def test_the_shipped_dimensions_default_is_empty(self):
         text = _read(PROJECT_YML)
-        block = text.split(MANAGED_BEGIN, 1)[1].split(MANAGED_END, 1)[0]
+        block = text.split("\nvars:\n", 1)[1].split("\nmodels:\n", 1)[0]
         m = re.search(r"^  dimensions:(.*?)(?=^  [a-z_]+:)", block, re.S | re.M)
-        self.assertIsNotNone(m, "no `dimensions:` key in the konsol-managed vars block")
+        self.assertIsNotNone(m, "no `dimensions:` key under vars")
         self.assertEqual(
             m.group(1).strip(), "[]",
-            "dbt_project.yml ships a dimension in its konsol-managed default; a site "
-            "declares its own (konsol#287, decided 17 Sep 2026)")
+            "dbt_project.yml ships a dimension in its default; a site declares its own "
+            "(konsol#287, decided 17 Sep 2026)")
 
 
 def _calls(path, name):

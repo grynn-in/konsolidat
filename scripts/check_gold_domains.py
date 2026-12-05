@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """CI guard: every gold dbt model must carry exactly one Build Governance domain.
 
-Checks the models ON DISK against the generated YAML, not the YAML alone. A gold
-model that was never registered as a konsol Build Model doc does not appear in
-the generated block at all — so a guard that enumerated the YAML could not see
-it, and five such models had accumulated, each rebuilt by no governed scope.
-That is the very failure this file was written to prevent, so it now reads the
-directory and reports both directions: a model with no entry, and an entry with
-no model.
+Checks the models ON DISK against the YAML, not the YAML alone. A gold model
+that was never given an entry does not appear in the block at all — so a guard
+that enumerated the YAML could not see it, and five such models had
+accumulated, each rebuilt by no governed scope. That is the very failure this
+file was written to prevent, so it reads the directory and reports both
+directions: a model with no entry, and an entry with no model.
 
 Build Governance runs scoped builds via `dbt build --select tag:domain:<domain>`.
 A gold model with no `domain:` tag is built by NO scope (only a full build), so it
-silently goes stale; a model with an unknown domain is never selected. konsol's
-Build Model doctype is the source of truth that generates these tags — this check
-guards the result so a model added to dbt_project.yml without a domain fails CI
-instead of disappearing from governed builds.
+silently goes stale; a model with an unknown domain is never selected. The tags
+are hand-maintained in dbt_project.yml (konsol#167, decided 27 Nov 2026: konsol
+no longer regenerates them; its Build Model fixture mirrors them and konsol's
+test_build_model_covers_committed_domains refuses drift). This check guards the
+file so a model added without a domain fails CI instead of disappearing from
+governed builds.
 
 Usage:  python scripts/check_gold_domains.py [path/to/dbt_project.yml]
 Exit:   0 = all gold models tagged with a known domain; 1 = violations (listed).
@@ -89,8 +90,9 @@ def check(path, models_dir=None):
     if problems:
         print("FAIL: gold model domain coverage\n")
         print("\n\n".join(problems))
-        print(f"\nRegister each gold model as a konsol 'Build Model' doc (which "
-              f"generates its domain: tag) — do not hand-edit the generated YAML.")
+        print("\nAdd each gold model under models.open_epm.gold in dbt_project.yml with "
+              "exactly one domain: tag, then mirror it in konsol's Build Model fixture "
+              "(konsol#167).")
         return 1
 
     counted = len(on_disk) if on_disk is not None else len(models)

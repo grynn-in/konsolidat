@@ -216,14 +216,20 @@ services:
     restart: unless-stopped
 
   # ---------------------------------------------------------------------------
-  # One-shot: dbt seed + build (runs once after setup, then exits)
+  # One-shot dbt runner (deploy.sh step 5, demo.sh reset, make dbt). No default
+  # command: konsol#167 makes the site's declaration build input, so every
+  # caller passes the verb AND --vars:
+  #   docker compose --profile setup run --rm dbt_init build \
+  #     --profiles-dir /home/frappe/dbt_project --project-dir /home/frappe/dbt_project \
+  #     --vars "$(... bench --site <site> execute konsol.dbt_config.print_site_dbt_vars)"
+  # A bare `run dbt_init` prints dbt's usage and builds nothing, instead of
+  # building at the product defaults.
   # ---------------------------------------------------------------------------
   dbt_init:
     logging: *default-logging
     <<: *frappe-common
     container_name: konsolidat_dbt_init
     entrypoint: ["/home/frappe/frappe-bench/env/bin/dbt"]
-    command: ["build", "--profiles-dir", "/home/frappe/dbt_project", "--project-dir", "/home/frappe/dbt_project"]
     restart: "no"
     profiles:
       - setup

@@ -1,11 +1,13 @@
 {#
     konsol#287 review: no silent reshape of a site's dimension columns.
 
-    konsolidat ships `dimensions: []`; konsol writes the site's own declaration
-    into dbt_project.yml on migrate. A `run` or `build` before that migrate (a
-    stack that pulled the new file and was not migrated, a hand-run build on a
-    fresh copy) would rebuild every dimensional model at the empty default and
-    drop the site's dim_* columns, and the reports reading them, without a word.
+    konsolidat ships `dimensions: []`; konsol passes the site's own declaration
+    as --vars on every build it runs (konsol#167, option A, decided by Deepak
+    Pai, 27 Nov 2026: site configuration is build input, never an edit of
+    dbt_project.yml). A hand-run `run` or `build` without those vars (a shell
+    in the container, a scratch copy, a deploy script that forgot them) would
+    rebuild every dimensional model at the empty default and drop the site's
+    dim_* columns, and the reports reading them, without a word.
 
     This on-run-start hook refuses that run. It compares the declared names,
     var('dimensions'), with the dimension columns the built gold_trial_balance
@@ -77,10 +79,11 @@
             "konsol#287: refusing to reshape the dimension columns of " ~ schema ~ "." ~ identifier ~ ". "
             ~ "It was built with [" ~ ((built | join(', ')) or '(none)') ~ "]; this run declares ["
             ~ ((declared | join(', ')) or '(none)') ~ "] (var 'dimensions'). "
-            ~ "If the site's dimensions have not changed, run konsol migrate (bench --site <site> migrate) "
-            ~ "to regenerate the vars in dbt_project.yml, then build again. "
+            ~ "If the site's dimensions have not changed, pass the site's declaration as --vars "
+            ~ "(bench --site <site> execute konsol.dbt_config.print_site_dbt_vars prints it; konsol's "
+            ~ "governed build passes it itself), then build again. "
             ~ "If a Dimension was just published or unpublished, its full-refresh Build Approval is pending: "
-            ~ "approve it (or wait for it) instead of migrating. "
+            ~ "approve it (or wait for it) instead. "
             ~ "If the change is deliberate, pass --full-refresh to rebuild at the new declaration.") }}
     {%- endif -%}
     {{ return('select 1') }}
