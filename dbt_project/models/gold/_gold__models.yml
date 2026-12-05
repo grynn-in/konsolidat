@@ -182,7 +182,9 @@ models:
       'ownership_exit' (konsol#552, under the root's budget_exit_treatment 'Follow ownership'
       only: gold_ownership_exit_journal's lines for each exit of gold_budget_ownership_exits,
       reversing in the exit period what the budget carried for the entity, balanced on the
-      root's exit or disposal gain or loss account; the exit-period P&L stays whole until D9). Within
+      root's exit or disposal gain or loss account; line 105 takes the P&L after the exit date out
+      of the exit period by the root's partial_period_treatment, per account and dimension slice,
+      as the actuals disposal journal's line 105 (Q3 a)). Within
       one (group, scenario, cycle, layer, entity, period) the layers sum to 0
       (assert_budget_consolidated_balances, error); the two plugs are pinned as literals
       (assert_budget_consolidated_plugs_hand_table). A closing rate that is not a positive
