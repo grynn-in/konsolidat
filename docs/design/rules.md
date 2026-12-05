@@ -294,7 +294,7 @@ PR #203 review 3 + 4): a submitted deal that needs a governed Closing rate the g
 
 ### `declared_historical_has_a_rate`
 
-<sub>`warn` · `tests/assert_declared_historical_has_a_rate.sql` · konsol#348 konsol#374 konsolidat#189 konsolidat#213 konsolidat#218 konsolidat#295 konsolidat#92</sub>
+<sub>`warn` · `tests/assert_declared_historical_has_a_rate.sql` · konsol#348 konsol#374 konsolidat#189 konsolidat#213 konsolidat#218 konsolidat#294 konsolidat#295 konsolidat#92</sub>
 
 ### `equity_historical_rate_is_asof`
 
@@ -304,9 +304,9 @@ The previous row_number()/rn=1 join ignored period_date, so an early period coul
 
 <sub>`error (default)` · `tests/assert_equity_historical_rate_is_asof.sql` · konsol#348 konsol#374 konsolidat#189 konsolidat#92</sub>
 
-### `equity_rate_coverage`
+### `equity_rate_matches_a_node`
 
-<sub>`warn` · `tests/assert_equity_rate_coverage.sql` · konsol#348 konsolidat#104 konsolidat#120 konsolidat#176 konsolidat#232</sub>
+<sub>`warn` · `tests/assert_equity_rate_matches_a_node.sql` · konsol#374 konsolidat#130 konsolidat#294</sub>
 
 ### `equity_uses_historical_rate`
 
@@ -384,7 +384,7 @@ A controlled subsidiary (full) is at 100% and has its own test, assert_group_equ
 
 **konsolidat#92, finding 4 — the half the warehouse owns.**
 
-konsol translates and does not remeasure. fx_method = 'historical' is therefore an Equity-only declaration: an Asset or Liability carried at the rate of the day it arrived would be remeasurement (IAS 21's non-monetary treatment), which this product does not do. konsol#239 refuses any such declaration at publish, so a chart governed today cannot carry one. A stack whose chart predates that guard still can, and that is what this test is for. The damage is not that the number is wrong in an obvious way: gold_consolidated_trial_balance applies a historical rate only where the chart declares one, so a Historical Equity Rate keyed to a non-equity account is simply never applied and the balance quietly falls back to the closing rate. Silent is the problem. This names the declaration instead. Error, not warn. assert_equity_rate_coverage warns because every row it returns is master data with a defined fallback (equity with no historical rate translates at closing, which is a decision, not a mistake). A historical declaration on a non-equity account has no such reading: it is a wrong declaration, and the fallback it lands on is not what the chart asked for. Nothing downstream can repair it, so the build should stop. GREEN requires every account declaring historical to be typed Equity — the konsolidat#213 invariant, uses_historical_rate = 1 implies is_equity = 1. is_equity is what the account IS (account_type = 'Equity'); uses_historical_rate is what the chart DECLARES (fx_method = 'historical'). Two kinds of offender, one row each, the assert_staging_not_stale shape: DECLARATION — the chart itself, an account typed non-equity that declares historical. One row per account. RATE — a Historical Equity Rate someone entered against an account that is not equity. The chart is where the damage is, but the rate is the row a user typed and expects to see honoured, and it can outlive the declaration that made it plausible (retype the account and the rate simply stops mattering, still sitting there). It is never applied either way, so name it too. One row per rate row, tranches included: each is a separately entered rate that does nothing.
+konsol translates and does not remeasure. fx_method = 'historical' is therefore an Equity-only declaration: an Asset or Liability carried at the rate of the day it arrived would be remeasurement (IAS 21's non-monetary treatment), which this product does not do. konsol#239 refuses any such declaration at publish, so a chart governed today cannot carry one. A stack whose chart predates that guard still can, and that is what this test is for. The damage is not that the number is wrong in an obvious way: gold_consolidated_trial_balance applies a historical rate only where the chart declares one, so a Historical Equity Rate keyed to a non-equity account is simply never applied and the balance quietly falls back to the closing rate. Silent is the problem. This names the declaration instead. Error, not warn. assert_declared_historical_has_a_rate warns because every row it returns is master data with a defined fallback (equity with no historical rate translates at closing, which is a decision, not a mistake). A historical declaration on a non-equity account has no such reading: it is a wrong declaration, and the fallback it lands on is not what the chart asked for. Nothing downstream can repair it, so the build should stop. GREEN requires every account declaring historical to be typed Equity — the konsolidat#213 invariant, uses_historical_rate = 1 implies is_equity = 1. is_equity is what the account IS (account_type = 'Equity'); uses_historical_rate is what the chart DECLARES (fx_method = 'historical'). Two kinds of offender, one row each, the assert_staging_not_stale shape: DECLARATION — the chart itself, an account typed non-equity that declares historical. One row per account. RATE — a Historical Equity Rate someone entered against an account that is not equity. The chart is where the damage is, but the rate is the row a user typed and expects to see honoured, and it can outlive the declaration that made it plausible (retype the account and the rate simply stops mattering, still sitting there). It is never applied either way, so name it too. One row per rate row, tranches included: each is a separately entered rate that does nothing.
 
 <sub>`error (default)` · `tests/assert_historical_is_equity_only.sql` · konsol#239 konsol#348 konsolidat#213 konsolidat#92</sub>
 
