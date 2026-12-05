@@ -66,11 +66,13 @@ exits as (
     from exit_cuts
 ),
 
+{# P&L is gold_consolidated_trial_balance.is_pnl on both sides, the classification line 106 reads (konsolidat#652 review,
+   finding 3): E's P&L accounts in P #}
 pnl_accounts as (
-    select main_account_id
-    from {{ ref('silver_main_accounts') }}
-    group by main_account_id
-    having max(is_pnl) = 1
+    select distinct consolidation_group, data_area_id, toUInt16(fiscal_year) as p_year,
+        toUInt16(fiscal_period) as p_period, main_account
+    from {{ ref('gold_consolidated_trial_balance') }}
+    where is_pnl = 1
 ),
 
 expected as (
@@ -100,7 +102,9 @@ actual as (
         toFloat64(0) as expected_amount, sum(toFloat64(adjustment_amount)) as actual_amount
     from {{ ref('gold_ownership_exit_journal') }}
     where account_role = 'post_exit_pnl'
-      and main_account in (select main_account_id from pnl_accounts)
+      and (consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period), main_account) in (
+          select consolidation_group, data_area_id, p_year, p_period, main_account from pnl_accounts
+      )
     group by consolidation_group, data_area_id, p_year, p_period, main_account
              {{ dim_group_by(leading=true) }}
 ),

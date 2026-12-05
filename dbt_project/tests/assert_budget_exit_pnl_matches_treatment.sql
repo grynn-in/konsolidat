@@ -13,7 +13,8 @@
 -- declaration cut nothing (konsolidat#652 review, finding 1). P's span is the declared Regular period (epm_staging.fiscal_periods). Each
 -- (scenario, cycle, layer) the budget holds E in at P whose Cycle's fiscal year is P's year is its own consolidation.
 --
--- The rule, per P&L account (silver_main_accounts.is_pnl = 1) of E: the amount in P, summed over EVERY layer of
+-- The rule, per P&L account of E (gold_consolidated_budget_tb.is_pnl = 1, the classification line 105 reads): the amount
+-- in P, summed over EVERY layer of
 -- gold_fully_consolidated_budget, must equal the entity layer's amount in P (gold_consolidated_budget_tb,
 -- group_amount) times keep, within materiality_floor():
 --   'Pro-rate by days'   keep = 1 - f, f = partial_period_removed_fraction('disposal', cut, P start, P end)
@@ -108,11 +109,12 @@ scope as (
         on bc.name = b.cycle and toUInt16(bc.fiscal_year) = x.exit_year
 ),
 
+{# P&L is gold_consolidated_budget_tb.is_pnl on both sides, the classification line 105 reads (konsolidat#652 review,
+   finding 3) #}
 pnl_accounts as (
-    select main_account_id
-    from {{ ref('silver_main_accounts') }}
-    group by main_account_id
-    having max(is_pnl) = 1
+    select distinct main_account
+    from {{ ref('gold_consolidated_budget_tb') }}
+    where is_pnl = 1
 ),
 
 {# what the treatment says: the entity layer's P&L in P x keep #}
@@ -142,7 +144,7 @@ actual as (
         on f.consolidation_group = s.consolidation_group and f.data_area_id = s.data_area_id
         and toUInt16(f.fiscal_year) = s.exit_year and toUInt16(f.fiscal_period) = s.exit_period
         and f.scenario_id = s.scenario_id and f.cycle = s.cycle and f.layer = s.layer
-    where f.main_account in (select main_account_id from pnl_accounts)
+    where f.main_account in (select main_account from pnl_accounts)
       and f.main_account != s.exit_account and f.main_account != s.disposal_account
     group by s.consolidation_group, s.data_area_id, s.exit_year, s.exit_period, s.scenario_id, s.cycle, s.layer,
         s.treatment, f.main_account
