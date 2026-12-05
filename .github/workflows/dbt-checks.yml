@@ -47,6 +47,7 @@ on:
       - 'scripts/report_subsections.py'
       - 'scripts/build_consolidation_report.py'
       - 'tests/test_report_subsections.py'
+      - 'tests/test_report_script_retired.py'
       - 'tests/test_gold_domain_coverage.py'
   pull_request:
     paths:
@@ -93,6 +94,7 @@ on:
       - 'scripts/report_subsections.py'
       - 'scripts/build_consolidation_report.py'
       - 'tests/test_report_subsections.py'
+      - 'tests/test_report_script_retired.py'
       - 'tests/test_gold_domain_coverage.py'
   workflow_dispatch:
 
@@ -297,6 +299,10 @@ jobs:
       # place by account-number prefix instead.
       - name: report sub-sections come from the chart, not the account number
         run: python -m unittest -v tests.test_report_subsections
+      # konsolidat#169 + #170 (decided by Deepak Pai, 27 Nov 2026): the
+      # consolidation report script is retired; nothing may name it again.
+      - name: the consolidation report script stays retired
+        run: python -m unittest -v tests.test_report_script_retired
 
   full-build:
     name: full build + assertions on a throwaway ClickHouse
