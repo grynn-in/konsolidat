@@ -412,8 +412,21 @@ info "Step 5/5: Running dbt build (gold models)..."
 # meant dbt parsed nothing and built no models at all — while the deploy still
 # printed "Konsolidat is ready!". Data-quality test failures on demo data are
 # genuinely tolerable; a build that produced nothing is not. Tell them apart.
+# konsol#167 (option A, decided by Deepak Pai, 27 Nov 2026): the site's
+# dimensions, trial-balance measures and fiscal calendar are build INPUT.
+# konsol prints them as dbt's --vars payload; without it this build would run
+# at the product defaults in dbt_project.yml, and the on-run-start guard would
+# refuse it on any site that has a dimension. A declaration that cannot be
+# read stops the deploy: a build at the defaults is never the fallback.
+SITE_DBT_VARS="$(docker compose exec -T frappe_backend bash -lc "cd /home/frappe/frappe-bench && bench --site ${SITE_NAME:-konsolidat.local} execute konsol.dbt_config.print_site_dbt_vars" 2>/dev/null | tail -n 1)" || SITE_DBT_VARS=""
+if [ -z "$SITE_DBT_VARS" ]; then
+    err "Could not read the site's dbt vars from konsol (bench --site ${SITE_NAME:-konsolidat.local} execute konsol.dbt_config.print_site_dbt_vars printed nothing)."
+    err "Not building at the product defaults. The stack is up but the warehouse was not rebuilt. Deploy aborted."
+    exit 1
+fi
+info "dbt --vars from konsol: ${SITE_DBT_VARS:0:160}$([ ${#SITE_DBT_VARS} -gt 160 ] && echo ' ...')"
 DBT_LOG="$(mktemp "${TMPDIR:-/tmp}/konsolidat-dbt.XXXXXX")"
-docker compose --profile setup run --rm dbt_init 2>&1 | tee "$DBT_LOG"
+docker compose --profile setup run --rm dbt_init build --profiles-dir /home/frappe/dbt_project --project-dir /home/frappe/dbt_project --vars "$SITE_DBT_VARS" 2>&1 | tee "$DBT_LOG"
 DBT_STATUS=${PIPESTATUS[0]}   # exit status of dbt, not of tee
 if [ "$DBT_STATUS" -eq 0 ]; then
     ok "dbt build completed"
