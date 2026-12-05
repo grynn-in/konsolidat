@@ -12,6 +12,7 @@ on:
       - 'tests/test_tb_only_first_build.py'
       - 'tests/test_consolidation_core_thread_cap.py'
       - 'tests/test_consolidation_core_exits_relation.py'
+      - 'tests/test_budget_ownership_exits_model.py'
       - 'tests/test_no_shipped_dimensions.py'
       - 'tests/test_no_month_period_macro.py'
       - 'tests/test_caddy_excel_addin.py'
@@ -57,6 +58,7 @@ on:
       - 'tests/test_tb_only_first_build.py'
       - 'tests/test_consolidation_core_thread_cap.py'
       - 'tests/test_consolidation_core_exits_relation.py'
+      - 'tests/test_budget_ownership_exits_model.py'
       - 'tests/test_no_shipped_dimensions.py'
       - 'tests/test_no_month_period_macro.py'
       - 'tests/test_caddy_excel_addin.py'
@@ -141,6 +143,9 @@ jobs:
       # model it does not build.
       - name: budget consolidation reads no exit events
         run: python -m unittest -v tests.test_consolidation_core_exits_relation
+
+      - name: budget ownership exits model
+        run: python -m unittest -v tests.test_budget_ownership_exits_model
 
   contract-tests:
     name: warehouse contract tests

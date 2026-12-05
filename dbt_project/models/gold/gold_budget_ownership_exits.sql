@@ -1,0 +1,35 @@
+{{
+    config(
+        materialized='table',
+        engine='MergeTree()',
+        order_by='tuple()'
+    )
+}}
+
+{# konsol#552 D2 (Q2 b, konsol#552): the budget's own copy of the ownership exit events.
+
+   Rule #358 F1 (tests/test_consolidation_core_exits_relation.py): a tag:domain:scenarios build must not read
+   gold_ownership_exits, an actuals table that build never makes. This model is tagged domain:scenarios and reads
+   sources only, through macros/ownership_exits(include_disposals=true).
+
+   One difference from gold_ownership_exits: that model leaves out a link ended by a full Business Disposal, since
+   the actuals disposal journal derecognises it. The budget has no disposal journal, so those ends are kept here
+   and labelled exit_kind = 'disposal'; every other exit is 'bare'. The layer posts a 'disposal' end against
+   disposal_gain_loss_account.
+
+   One row per exit event: the columns of gold_ownership_exits, plus exit_kind. #}
+
+select
+    x.consolidation_group as consolidation_group,
+    x.data_area_id as data_area_id,
+    x.fiscal_year as fiscal_year,
+    x.fiscal_period as fiscal_period,
+    x.out_fiscal_year as out_fiscal_year,
+    x.out_fiscal_period as out_fiscal_period,
+    x.previous_fiscal_year as previous_fiscal_year,
+    x.previous_fiscal_period as previous_fiscal_period,
+    x.method_before as method_before,
+    x.share_before as share_before,
+    x.end_date as end_date,
+    x.exit_kind as exit_kind
+from {{ ownership_exits(include_disposals=true) }} as x
