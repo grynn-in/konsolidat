@@ -49,9 +49,9 @@
    assert_cost_allocation_pnl_member_not_in_tree (WARN) names the allocation members the default tree does
    not hold, which reach no node.
    Domain allocation (dbt_project.yml, konsol's Build Model), an isolated scope every other build excludes:
-   a Cost Allocation Run approval rebuilds it with the fact, and a Reporting Hierarchy publish requests the
-   allocation build too when the site has an approved run (konsol ReportingHierarchy._request_rebuild), so
-   the rollup follows the tree. A wildcard entity read over this table is refused by konsol when the cell
+   a Cost Allocation Run approval rebuilds it with the fact, and after any other completed build (the
+   reporting build a Reporting Hierarchy publish requests included) konsol's K10 follow-up requests the
+   allocation build when the site has an approved run (konsol tasks.py), so the rollup follows the tree. A wildcard entity read over this table is refused by konsol when the cell
    spans two currencies (konsol#657 review MAJOR 3). #}
 
 {%- set dims = get_budget_dimensions() %}
