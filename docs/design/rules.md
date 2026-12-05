@@ -14,7 +14,7 @@ consolidation engine with every defect this one has already paid for.
 | | |
 |---|---|
 | assertions | **255** |
-| carrying their reasoning | 229 |
+| carrying their reasoning | 230 |
 | citing the issue that caused them | 229 |
 | severity `warn` (reports, does not stop a build) | 34 |
 | severity `error` (stops the build, and its children) | 221 |
@@ -294,7 +294,7 @@ PR #203 review 3 + 4): a submitted deal that needs a governed Closing rate the g
 
 ### `declared_historical_has_a_rate`
 
-<sub>`warn` · `tests/assert_declared_historical_has_a_rate.sql` · konsol#348 konsol#374 konsolidat#189 konsolidat#213 konsolidat#218 konsolidat#295 konsolidat#92</sub>
+<sub>`warn` · `tests/assert_declared_historical_has_a_rate.sql` · konsol#348 konsol#374 konsolidat#189 konsolidat#213 konsolidat#218 konsolidat#294 konsolidat#295 konsolidat#92</sub>
 
 ### `equity_historical_rate_is_asof`
 
@@ -304,9 +304,13 @@ The previous row_number()/rn=1 join ignored period_date, so an early period coul
 
 <sub>`error (default)` · `tests/assert_equity_historical_rate_is_asof.sql` · konsol#348 konsol#374 konsolidat#189 konsolidat#92</sub>
 
-### `equity_rate_coverage`
+### `equity_rate_matches_a_node`
 
-<sub>`warn` · `tests/assert_equity_rate_coverage.sql` · konsol#348 konsolidat#104 konsolidat#120 konsolidat#176 konsolidat#232</sub>
+**A Historical Equity Rate names a (group, entity) pair that is an entity node of that group;**
+
+a rate keyed to a pair no node matches is dead, and is named here. konsolidat#294, option A, decided by Deepak Pai, 27 Nov 2026. This is the `orphan_equity_rate` clause of the retired assert_equity_rate_coverage, kept as a test of its own. The rest of that test asked "does this entity have a rate for its group" with no account, period or currency: since konsol#374 (b) a rate is keyed by to_currency and the model joins on it, so the coarse check passed while a sub-group presenting in EUR under a USD parent had a rate in one currency only. assert_declared_historical_has_a_rate resolves coverage on exactly the model's keys (owner group, entity, account, to_currency, as-of the declared period date), so the coarse copy was retired rather than re-keyed. Rejected: B (re-key it with two-currency fixtures: two warn tests for one gap), C (retire outright: a dead rate row is then never named anywhere). Why this clause survives: it is the only (group, entity) PAIR guard. konsol's Historical Equity Rate refuses an unknown group and an unknown entity separately (and a to_currency no consolidating group presents in), but not the pair (konsolidat#130: the two reference checks diverged, so the pair was left out). A rate the user typed under the wrong group is accepted, matches no node, and no model reads it: the equity it was meant for falls back to the closing rate with nothing said. Severity warn, as the clause always was: master data with a defined fallback, not a broken ledger. Grain: one row per dead (group, entity) pair, whatever the tranches, accounts, currencies or Rate Sets under it. This reader judges every Rate Set: a rate on a pair that is no node is dead in any set, a budget's as much as the actuals. (The retired coverage clause read the actuals set only, because coverage is judged per set; a node check is not. tests/test_rate_set_filter.py accepts a reader that says so here instead of using the set predicate.) Nodes are the entity rows of epm_gold.consolidation_groups (data_area_id != ''); the rollup row carries no entity. Fixtures: test_fixtures/assert_equity_rate_matches_a_node.must_flag.sql — ZZGRP/ZZXX, two tranches, no node: flagged once. test_fixtures/assert_equity_rate_matches_a_node.sql — every rate under a node.
+
+<sub>`warn` · `tests/assert_equity_rate_matches_a_node.sql` · konsol#374 konsolidat#130 konsolidat#294</sub>
 
 ### `equity_uses_historical_rate`
 
@@ -384,7 +388,7 @@ A controlled subsidiary (full) is at 100% and has its own test, assert_group_equ
 
 **konsolidat#92, finding 4 — the half the warehouse owns.**
 
-konsol translates and does not remeasure. fx_method = 'historical' is therefore an Equity-only declaration: an Asset or Liability carried at the rate of the day it arrived would be remeasurement (IAS 21's non-monetary treatment), which this product does not do. konsol#239 refuses any such declaration at publish, so a chart governed today cannot carry one. A stack whose chart predates that guard still can, and that is what this test is for. The damage is not that the number is wrong in an obvious way: gold_consolidated_trial_balance applies a historical rate only where the chart declares one, so a Historical Equity Rate keyed to a non-equity account is simply never applied and the balance quietly falls back to the closing rate. Silent is the problem. This names the declaration instead. Error, not warn. assert_equity_rate_coverage warns because every row it returns is master data with a defined fallback (equity with no historical rate translates at closing, which is a decision, not a mistake). A historical declaration on a non-equity account has no such reading: it is a wrong declaration, and the fallback it lands on is not what the chart asked for. Nothing downstream can repair it, so the build should stop. GREEN requires every account declaring historical to be typed Equity — the konsolidat#213 invariant, uses_historical_rate = 1 implies is_equity = 1. is_equity is what the account IS (account_type = 'Equity'); uses_historical_rate is what the chart DECLARES (fx_method = 'historical'). Two kinds of offender, one row each, the assert_staging_not_stale shape: DECLARATION — the chart itself, an account typed non-equity that declares historical. One row per account. RATE — a Historical Equity Rate someone entered against an account that is not equity. The chart is where the damage is, but the rate is the row a user typed and expects to see honoured, and it can outlive the declaration that made it plausible (retype the account and the rate simply stops mattering, still sitting there). It is never applied either way, so name it too. One row per rate row, tranches included: each is a separately entered rate that does nothing.
+konsol translates and does not remeasure. fx_method = 'historical' is therefore an Equity-only declaration: an Asset or Liability carried at the rate of the day it arrived would be remeasurement (IAS 21's non-monetary treatment), which this product does not do. konsol#239 refuses any such declaration at publish, so a chart governed today cannot carry one. A stack whose chart predates that guard still can, and that is what this test is for. The damage is not that the number is wrong in an obvious way: gold_consolidated_trial_balance applies a historical rate only where the chart declares one, so a Historical Equity Rate keyed to a non-equity account is simply never applied and the balance quietly falls back to the closing rate. Silent is the problem. This names the declaration instead. Error, not warn. assert_declared_historical_has_a_rate warns because every row it returns is master data with a defined fallback (equity with no historical rate translates at closing, which is a decision, not a mistake). A historical declaration on a non-equity account has no such reading: it is a wrong declaration, and the fallback it lands on is not what the chart asked for. Nothing downstream can repair it, so the build should stop. GREEN requires every account declaring historical to be typed Equity — the konsolidat#213 invariant, uses_historical_rate = 1 implies is_equity = 1. is_equity is what the account IS (account_type = 'Equity'); uses_historical_rate is what the chart DECLARES (fx_method = 'historical'). Two kinds of offender, one row each, the assert_staging_not_stale shape: DECLARATION — the chart itself, an account typed non-equity that declares historical. One row per account. RATE — a Historical Equity Rate someone entered against an account that is not equity. The chart is where the damage is, but the rate is the row a user typed and expects to see honoured, and it can outlive the declaration that made it plausible (retype the account and the rate simply stops mattering, still sitting there). It is never applied either way, so name it too. One row per rate row, tranches included: each is a separately entered rate that does nothing.
 
 <sub>`error (default)` · `tests/assert_historical_is_equity_only.sql` · konsol#239 konsol#348 konsolidat#213 konsolidat#92</sub>
 
