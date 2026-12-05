@@ -13,14 +13,16 @@
    a group whose root row (data_area_id = '') declares partial_period_treatment exactly 'Pro-rate by days', with an
    end that cut P inside P before P's last day. 'Whole period', 'Stub trial balance' (the uploaded period is the stub,
    used unscaled, as the disposal journal), an undeclared treatment and an exit on P's last day expect no line.
-   The rule, per P&L account of E in P, the slices summed (gold_consolidated_trial_balance, group_amount; the journal
-   has no dimension column on main, so the test reads none and flags instead of erroring):
+   The rule, per P&L account AND dimension slice of E in P (gold_consolidated_trial_balance, group_amount):
        expected = -(group_amount x f),  f = the days after the cut / the days of P (the day of the cut stays with
        the group).
    The cut is the end of the link whose ending took E out of the group, re-derived from the sources below; a link
    end a successor or a transfer continues, a method change and a lapsed declaration cut nothing.
    The model's amount is the lines of gold_ownership_exit_journal with account_role 'post_exit_pnl' (line 106;
-   line 105 of this journal is the equity-method investment). Fixtures: assert_exit_journal_pnl_matches_treatment.*.sql. #}
+   line 105 of this journal is the equity-method investment). Compared per slice within 0.01, as
+   assert_post_disposal_pnl_carries_its_slices compares (konsolidat#652 review, finding 2): the journal floors each
+   slice at materiality_floor(), so a slice under it posts nothing; summed, several such slices could exceed the
+   floor and flag an ERROR that skips the chain downstream. Fixtures: assert_exit_journal_pnl_matches_treatment.*.sql. #}
 with policy as (
     select consolidation_group,
         any(partial_period_treatment) as partial_period_treatment
@@ -74,10 +76,12 @@ pnl_accounts as (
 expected as (
     select c.consolidation_group as consolidation_group, c.data_area_id as data_area_id,
         c.p_year as p_year, c.p_period as p_period, c.main_account as main_account,
+        {{ dim_select(prefix='c.', trailing=true) }}
         -(sum(c.group_amount) * any(x.removed)) as expected_amount, toFloat64(0) as actual_amount
     from (
         select consolidation_group, data_area_id, toUInt16(fiscal_year) as p_year, toUInt16(fiscal_period) as p_period,
             main_account,
+            {{ dim_select(trailing=true) }}
             toFloat64(coalesce(group_amount, 0.0)) as group_amount
         from {{ ref('gold_consolidated_trial_balance') }}
         where is_pnl = 1
@@ -86,16 +90,19 @@ expected as (
         on x.consolidation_group = c.consolidation_group and x.data_area_id = c.data_area_id
         and x.p_year = c.p_year and x.p_period = c.p_period
     group by c.consolidation_group, c.data_area_id, c.p_year, c.p_period, c.main_account
+             {{ dim_group_by(prefix='c.', leading=true) }}
 ),
 
 actual as (
     select consolidation_group, data_area_id, toUInt16(fiscal_year) as p_year, toUInt16(fiscal_period) as p_period,
         main_account,
+        {{ dim_select(trailing=true) }}
         toFloat64(0) as expected_amount, sum(toFloat64(adjustment_amount)) as actual_amount
     from {{ ref('gold_ownership_exit_journal') }}
     where account_role = 'post_exit_pnl'
       and main_account in (select main_account_id from pnl_accounts)
     group by consolidation_group, data_area_id, p_year, p_period, main_account
+             {{ dim_group_by(leading=true) }}
 ),
 
 both_sides as (
@@ -106,7 +113,9 @@ both_sides as (
 
 select 'exit-period P&L does not follow the treatment' as check_name,
     consolidation_group, data_area_id as exited_entity, p_year, p_period, main_account,
+    {{ dim_select(trailing=true) }}
     sum(expected_amount) as expected_total, sum(actual_amount) as actual_total
 from both_sides
 group by consolidation_group, data_area_id, p_year, p_period, main_account
-having abs(actual_total - expected_total) > {{ materiality_floor() }}
+         {{ dim_group_by(leading=true) }}
+having abs(actual_total - expected_total) > 0.01
