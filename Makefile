@@ -1,7 +1,9 @@
-.PHONY: setup up down dbt seed test logs status clean check-gold-domains
+.PHONY: setup up down dbt test logs status clean check-gold-domains
 
 COMPOSE = docker compose
 COMPOSE_INIT = $(COMPOSE) --profile init
+DBT_PROJECT = /home/frappe/dbt_project
+SITE_NAME ?= konsolidat.local
 
 # ---------- Setup ----------
 
@@ -11,34 +13,18 @@ setup: ## Copy .env.example → .env (if missing), build images
 
 # ---------- Lifecycle ----------
 
-up: ## Bring up the full stack (dbt init → all services)
-	@test -f .env || (echo "ERROR: No .env file. Run 'make setup' first." && exit 1)
-	@echo "=== Starting databases ==="
-	$(COMPOSE) up -d clickhouse dagster_postgres
-	@echo "=== Waiting for databases to be healthy ==="
-	@$(COMPOSE) exec clickhouse clickhouse-client --query "SELECT 'ClickHouse ready'" 2>/dev/null \
-		|| (echo "Waiting for ClickHouse..." && sleep 5)
-	@echo "=== Running dbt init (deps → seed → build) ==="
-	$(COMPOSE_INIT) run --rm dbt_init
-	@echo "=== Starting remaining services ==="
-	$(COMPOSE) up -d
-	@echo ""
-	@echo "=== Open EPM is starting ==="
-	@echo "  ClickHouse:  http://localhost:8123"
-	@echo "  Dagster:     http://localhost:3000"
-	@echo "  FastAPI:     http://localhost:8080"
-	@echo "  Streamlit:   http://localhost:8501"
+up: ## Bring up the full stack: deploy.sh (images, site, services, dbt build at the site's declaration)
+	./deploy.sh
 
 down: ## Stop all services
 	$(COMPOSE_INIT) down
 
 # ---------- dbt ----------
 
-dbt: ## Run dbt build inside container
-	$(COMPOSE_INIT) run --rm dbt_init
-
-seed: ## Run dbt seed only
-	$(COMPOSE_INIT) run --rm dbt_init bash -c "dbt deps --profiles-dir /app && dbt seed --profiles-dir /app"
+dbt: ## dbt build at the site's declaration (konsol#167): the --vars konsol prints; never at the product defaults
+	@VARS="$$($(COMPOSE) exec -T frappe_backend bash -lc 'cd /home/frappe/frappe-bench && bench --site $(SITE_NAME) execute konsol.dbt_config.print_site_dbt_vars' | tail -n 1)"; \
+	test -n "$$VARS" || { echo "ERROR: konsol printed no dbt vars for $(SITE_NAME); not building at the product defaults" >&2; exit 1; }; \
+	$(COMPOSE) --profile setup run --rm dbt_init build --profiles-dir $(DBT_PROJECT) --project-dir $(DBT_PROJECT) --vars "$$VARS"
 
 check-gold-domains: ## Assert every gold model carries a known Build Governance domain
 	python scripts/check_gold_domains.py dbt_project/dbt_project.yml

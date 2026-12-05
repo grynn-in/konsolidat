@@ -103,15 +103,11 @@ vars:
     expression: count(*)
     label: Transaction Count
     cube_type: sum
-  fiscal_extra_periods:
-  - period: 0
-    label: OPN
-    quarter: OPN
-    half: OPN
-  - period: 13
-    label: CLS
-    quarter: CLS
-    half: CLS
+  # No extra period is shipped (konsol#287's principle: nothing undeclared):
+  # a site that closes in period 13 or opens in period 0 declares it as a
+  # Fiscal Period, and konsol passes fiscal_extra_periods on every build, []
+  # when none is declared.
+  fiscal_extra_periods: []
   fiscal_quarter_mapping:
     1: Q1
     2: Q1

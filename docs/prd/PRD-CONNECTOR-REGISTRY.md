@@ -1,6 +1,7 @@
 # PRD: Connector Registry (Frappe)
 
 **Status:** Implemented (konsol #15)
+**Superseded (27 Nov 2026) by konsol#167:** site configuration is build input via `--vars`; konsol no longer writes `dbt_project.yml` (no `regenerate_vars()`, no generated vars or domain block). What follows is kept as history.
 **Date:** 2026-06-13
 **Phase:** Phase 3 — Multi-ERP (registry)
 **Repos:** `konsol` (Frappe app — new doctype + dbt var generation), `konsolidat` (dbt `erp_sources` var, per-ERP adapters)

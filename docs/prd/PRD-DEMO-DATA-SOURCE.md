@@ -1,6 +1,7 @@
 # PRD: Demo Data Source & Source-of-Truth Hygiene
 
 **Status:** Design — ready for implementation
+**Superseded (27 Nov 2026) by konsol#167:** site configuration is build input via `--vars`; konsol no longer writes `dbt_project.yml` (no `regenerate_vars()`, no generated vars or domain block). What follows is kept as history.
 **Date:** 2026-06-15
 **Phase:** Phase 3 — Multi-ERP / Source-of-Truth Hygiene
 **Repos:** `konsol` (fixtures, `dbt_config.py`, `install.py`), `konsolidat` (dbt staging models, seeds, CI)

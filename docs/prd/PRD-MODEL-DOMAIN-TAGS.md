@@ -1,6 +1,7 @@
 # PRD: Manage Gold Model → Build Domain Assignment in Frappe
 
 **Status:** Proposed
+**Superseded (27 Nov 2026) by konsol#167:** site configuration is build input via `--vars`; konsol no longer writes `dbt_project.yml` (no `regenerate_vars()`, no generated vars or domain block). What follows is kept as history.
 **Date:** 2026-06-14
 **Repos:** `konsol` (doctype + generator), `konsolidat` (`dbt_project.yml` consumer)
 **Related:** `PRD-BUILD-GOVERNANCE.md`

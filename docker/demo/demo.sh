@@ -215,9 +215,11 @@ cmd_reset() {
   # konsol#167: the site's declaration is build input; konsol prints the --vars payload. Nothing is
   # built at the product defaults: a missing payload fails the reset like any other step.
   step="dbt vars"
-  local dbt_vars dbt_out
-  dbt_vars=$(docker exec "$BACKEND" bash -lc "cd $BENCH_DIR && bench --site $SITE execute konsol.dbt_config.print_site_dbt_vars" 2>/dev/null | grep -v RuntimeWarning | tail -n 1) || dbt_vars=""
-  [ -n "$dbt_vars" ] || { log "konsol printed no dbt vars (bench execute konsol.dbt_config.print_site_dbt_vars); not building at the defaults"; false; }
+  local dbt_vars dbt_out vars_err
+  vars_err=$(mktemp)
+  dbt_vars=$(docker exec "$BACKEND" bash -lc "cd $BENCH_DIR && bench --site $SITE execute konsol.dbt_config.print_site_dbt_vars" 2>"$vars_err" | tail -n 1) || dbt_vars=""
+  [ -n "$dbt_vars" ] || { log "konsol printed no dbt vars (bench execute konsol.dbt_config.print_site_dbt_vars); not building at the defaults. bench said:"; tail -n 8 "$vars_err" | grep -v RuntimeWarning | tee -a "$LOG"; rm -f "$vars_err"; false; }
+  rm -f "$vars_err"
   step="dbt build"
   dbt_out=$($DC --profile setup run --rm dbt_init build --profiles-dir /home/frappe/dbt_project --project-dir /home/frappe/dbt_project --vars "$dbt_vars" 2>&1) || { printf '%s\n' "$dbt_out" | tail -5 | tee -a "$LOG"; false; }
   printf '%s\n' "$dbt_out" | grep -E "Done\.|Completed with" | tail -2 | tee -a "$LOG"

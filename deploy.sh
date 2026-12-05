@@ -226,6 +226,19 @@ fi
 # The image is tied to one Frappe branch (konsol#358); refuse a .env naming another.
 bash scripts/check-frappe-branch.sh .env || exit 1
 
+# konsol#167 upgrade path: until that change, konsol spliced the site's
+# declaration into this tracked file as a "konsol-managed" block, so an
+# existing checkout carries it as an uncommitted edit that would shadow the
+# committed defaults. The declaration lives in konsol's Dimension, Measure and
+# Fiscal Period documents and reaches dbt as --vars (step 5); the edit is
+# stale. Reset the file once, then re-run.
+if grep -q "konsol-managed" dbt_project/dbt_project.yml; then
+    err "dbt_project/dbt_project.yml still carries the konsol-managed block an older konsol spliced in (konsol#167)."
+    err "Nothing is lost: the declaration lives in konsol and reaches dbt as --vars. Reset the file once, then re-run:"
+    echo "  git checkout -- dbt_project/dbt_project.yml"
+    exit 1
+fi
+
 # Source env for printing later
 set -a
 source .env
@@ -418,12 +431,16 @@ info "Step 5/5: Running dbt build (gold models)..."
 # at the product defaults in dbt_project.yml, and the on-run-start guard would
 # refuse it on any site that has a dimension. A declaration that cannot be
 # read stops the deploy: a build at the defaults is never the fallback.
-SITE_DBT_VARS="$(docker compose exec -T frappe_backend bash -lc "cd /home/frappe/frappe-bench && bench --site ${SITE_NAME:-konsolidat.local} execute konsol.dbt_config.print_site_dbt_vars" 2>/dev/null | tail -n 1)" || SITE_DBT_VARS=""
+SITE_DBT_VARS_ERR="$(mktemp "${TMPDIR:-/tmp}/konsolidat-dbt-vars.XXXXXX")"
+SITE_DBT_VARS="$(docker compose exec -T frappe_backend bash -lc "cd /home/frappe/frappe-bench && bench --site ${SITE_NAME:-konsolidat.local} execute konsol.dbt_config.print_site_dbt_vars" 2>"$SITE_DBT_VARS_ERR" | tail -n 1)" || SITE_DBT_VARS=""
 if [ -z "$SITE_DBT_VARS" ]; then
-    err "Could not read the site's dbt vars from konsol (bench --site ${SITE_NAME:-konsolidat.local} execute konsol.dbt_config.print_site_dbt_vars printed nothing)."
+    err "Could not read the site's dbt vars from konsol (bench --site ${SITE_NAME:-konsolidat.local} execute konsol.dbt_config.print_site_dbt_vars printed nothing). bench said:"
+    tail -n 8 "$SITE_DBT_VARS_ERR" | sed 's/^/    /'
+    rm -f "$SITE_DBT_VARS_ERR"
     err "Not building at the product defaults. The stack is up but the warehouse was not rebuilt. Deploy aborted."
     exit 1
 fi
+rm -f "$SITE_DBT_VARS_ERR"
 info "dbt --vars from konsol: ${SITE_DBT_VARS:0:160}$([ ${#SITE_DBT_VARS} -gt 160 ] && echo ' ...')"
 DBT_LOG="$(mktemp "${TMPDIR:-/tmp}/konsolidat-dbt.XXXXXX")"
 docker compose --profile setup run --rm dbt_init build --profiles-dir /home/frappe/dbt_project --project-dir /home/frappe/dbt_project --vars "$SITE_DBT_VARS" 2>&1 | tee "$DBT_LOG"
