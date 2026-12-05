@@ -170,7 +170,7 @@ models:
       konsol#348 S4 (W6; S4-Q3 a, S4-Q4 a, S4-Q8 b): the fully consolidated BUDGET, in
       gold_fully_consolidated_tb's shape plus scenario_id, cycle and layer, over
       gold_consolidated_budget_tb, so S5 reads the same columns for a budget as for the
-      actuals. Four layers, each per (scenario, cycle, layer), with L = the sum of the
+      actuals. Five layers, each per (scenario, cycle, layer), with L = the sum of the
       local amounts, G = the sum of group_amount and C = the period's Closing rate in the
       Cycle's Rate Set: 'entity' (group_amount at the account and budget-dimension grain),
       'unbalanced' (-L x C, S4-Q8 b: the budget's OWN local imbalance, typically a P&L-only
@@ -178,7 +178,11 @@ models:
       a double-entry budget), 'cta' (-(G - L x C): the TRANSLATION DIFFERENCE only, which is
       gold_fx_revaluation's whole residual when L = 0) and 'nci_attribution'
       (gold_nci_attribution_journal's formula: the minority's share of the result and of
-      the CTA on the retained-earnings account, 'CTA' and the group's nci_account). Within
+      the CTA on the retained-earnings account, 'CTA' and the group's nci_account) and
+      'ownership_exit' (konsol#552, under the root's budget_exit_treatment 'Follow ownership'
+      only: gold_ownership_exit_journal's lines for each exit of gold_budget_ownership_exits,
+      reversing in the exit period what the budget carried for the entity, balanced on the
+      root's exit or disposal gain or loss account; the exit-period P&L stays whole until D9). Within
       one (group, scenario, cycle, layer, entity, period) the layers sum to 0
       (assert_budget_consolidated_balances, error); the two plugs are pinned as literals
       (assert_budget_consolidated_plugs_hand_table). A closing rate that is not a positive
@@ -186,7 +190,8 @@ models:
       ELIMINATIONS
       (konsol#427): a budget has no partner, so there is no 'ic_elimination' layer, and
       every reader labels the figure so. The deal journals, 'topside' and 'equity_method'
-      are absent too (konsol#425): actuals-only journals with no scenario key. A table,
+      are absent too (konsol#425): actuals-only journals with no scenario key, except the
+      ownership exit (konsol#552). A table,
       rebuilt whole; no orchestrator scope; nothing here reads or is read by the close.
       Note: read by konsol's Consolidated Statement (S5).
     columns:
@@ -206,17 +211,18 @@ models:
         description: >
           Layer: entity, unbalanced (the budget's own local imbalance at the closing rate,
           main_account 'UNBALANCED'), cta (the translation difference, main_account 'CTA') or
-          nci_attribution. Never ic_elimination (konsol#427, before eliminations) nor a deal,
-          topside or equity_method journal (konsol#425).
+          nci_attribution or ownership_exit (konsol#552, under 'Follow ownership'). Never
+          ic_elimination (konsol#427, before eliminations) nor another deal, topside or
+          equity_method journal (konsol#425).
         tests:
           - not_null
           - accepted_values:
               arguments:
-                values: ['entity', 'unbalanced', 'cta', 'nci_attribution']
+                values: ['entity', 'unbalanced', 'cta', 'nci_attribution', 'ownership_exit']
       - name: amount
         description: "In the group's reporting currency, signed debit - credit like the actuals."
       - name: journal_id
-        description: "'' on entity, unbalanced and cta rows; 'NCI-{group}-{entity}-{FY}-P{period}-{scenario}-{cycle}-{layer}' on an attribution line."
+        description: "'' on entity, unbalanced and cta rows; 'NCI-{group}-{entity}-{FY}-P{period}-{scenario}-{cycle}-{layer}' on an attribution line; 'EXIT_{group}_{entity}_{FY}_P{period}_{scenario}_{cycle}_{layer}' on an ownership exit line."
 
   - name: gold_ic_eliminations
     description: >
