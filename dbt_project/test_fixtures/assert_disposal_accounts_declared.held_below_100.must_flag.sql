@@ -1,9 +1,8 @@
 -- gate: build +gold_business_disposal_journal assert_disposal_accounts_declared assert_acquired_balances_complete assert_disposal_has_balances assert_consolidation_group_root_unique
 -- gate: expect assert_disposal_accounts_declared flag 1
--- Must-flag fixture (konsol#117 pair 2 review, finding 2): as .partly_owned, but share_disposed_pct is 100 against a holding
--- of 70%. Before the review fix the refusal looked at share_disposed_pct alone and let this through; the refusal now
--- compares the disposed share with the entity's holding (gold_entity_ownership at the disposal period) and refuses
--- an entity held below 100% whatever the share.
+-- Must-flag fixture (konsol#117 pair 2 review, finding 2; konsolidat#310 K1.3): as .partly_owned_full_sale, but share_disposed_pct
+-- is 100 against a holding of 70%. That is not a sale of the group's whole holding; the refusal compares the disposed share
+-- with the entity's holding (gold_entity_ownership at the disposal period) and refuses any difference. One row, field share_disposed_pct.
 --
 ALTER TABLE epm_raw.trial_balance_submission_control ADD COLUMN IF NOT EXISTS amount_basis String DEFAULT '';
 ALTER TABLE epm_staging.main_accounts ADD COLUMN IF NOT EXISTS is_retained_earnings UInt8 DEFAULT 0;

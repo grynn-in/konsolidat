@@ -17,6 +17,17 @@
 -- retained interest posts no journal at all, so a non-zero CTA names it here as well as in
 -- assert_disposal_gain_loss_exists. A disposal date outside the declared calendar has no period and
 -- is not checked here (row J7's guard names it). A same-currency entity's CTA is 0 and is never owed.
+--
+-- konsolidat#310 Q3 B (decided 22 Nov 2026 by Deepak Pai), task K1.4: the AMOUNT is checked too, and it is the
+-- group's share (IAS 21.48B). gold_fx_revaluation holds the CTA at 100% of the entity; the NCI's part of it is
+-- the CTA leg of gold_nci_attribution_journal (account_role 'cta', which credits CTA back to the group). What
+-- the group carries is the sum of both, as carried_amounts() reads it, and the disposal journal's cta lines
+-- post its negative:
+--     sum(journal cta lines) = -(accumulated CTA layer + accumulated NCI attribution CTA leg)
+-- through the disposal period, by tuple. Fixture B: CTA -50 of which 15 is the attribution leg; recycled +35
+-- (the old rule expected +50, the whole CTA, and a 70% subsidiary would have recycled the NCI's share too).
+-- A disposal whose journal has no cta line recycles 0, so a non-zero group share names it here too.
+-- Fixtures: .group_share (passes, +35) and .whole_cta.must_flag (a journal that recycled the whole +50).
 with disposal_period as (
     select
         bd.name as deal,
@@ -53,11 +64,38 @@ accumulated_cta as (
     group by d.deal
 ),
 
+attribution_cta as (
+    select
+        d.deal as deal,
+        sum(n.amount) as attribution_cta
+    from {{ ref('gold_nci_attribution_journal') }} as n
+    inner join disposals as d
+        on d.consolidation_group = n.consolidation_group
+        and d.data_area_id = n.data_area_id
+    where n.account_role = 'cta'
+      and (toUInt16(n.fiscal_year), toUInt16(n.fiscal_period)) <= (d.fiscal_year, d.fiscal_period)
+    group by d.deal
+),
+
 cta_lines as (
-    select deal, count() as n_lines
+    select deal, sum(adjustment_amount) as recycled_cta
     from {{ ref('gold_business_disposal_journal') }}
     where account_role = 'cta'
     group by deal
+),
+
+-- one row per deal that has a CTA layer; a deal with none is not owed a recycling
+expected as (
+    select
+        d.deal as deal,
+        c.accumulated_cta as accumulated_cta,
+        coalesce(a.attribution_cta, 0.0) as attribution_cta,
+        -(c.accumulated_cta + coalesce(a.attribution_cta, 0.0)) as expected_recycled
+    from disposals as d
+    inner join accumulated_cta as c
+        on c.deal = d.deal
+    left join attribution_cta as a
+        on a.deal = d.deal
 )
 
 select
@@ -65,11 +103,13 @@ select
     d.consolidation_group,
     d.data_area_id as disposed_entity,
     d.disposal_date,
-    c.accumulated_cta
+    e.accumulated_cta,
+    e.attribution_cta,
+    e.expected_recycled,
+    coalesce(l.recycled_cta, 0.0) as recycled_cta
 from disposals as d
-inner join accumulated_cta as c
-    on c.deal = d.deal
+inner join expected as e
+    on e.deal = d.deal
 left join cta_lines as l
     on l.deal = d.deal
-where abs(c.accumulated_cta) > 0.01
-  and coalesce(l.n_lines, 0) = 0
+where abs(coalesce(l.recycled_cta, 0.0) - e.expected_recycled) > {{ materiality_floor() }}
