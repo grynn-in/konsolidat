@@ -15,7 +15,7 @@
    placed them in gold_consolidated_budget_tb. The dimensions are the budget dimensions
    (get_budget_dimensions(), the chart's in_budget subset, BUD-8-2), as in that model.
 
-   Four layers, each a consolidation of its own per (scenario, cycle, layer): a layer's plug is
+   Five layers, each a consolidation of its own per (scenario, cycle, layer): a layer's plug is
    never computed across another layer, Cycle or scenario (that would telescope two
    consolidations into one; assert_budget_consolidated_balances catches it). For each (group,
    scenario, cycle, layer, entity, period) let
@@ -58,8 +58,24 @@
                         (a budget posts no close rows, is_year_end_close is 0 throughout). The
                         minority takes no share of 'unbalanced': it is neither a result nor OCI.
                         journal_id is 'NCI-{group}-{entity}-{FY}-P{period}-{scenario}-{cycle}-{layer}'.
+    - 'ownership_exit'  konsol#552 step 1 (decided 18 Nov 2026 by Deepak Pai: option C, a declared
+                        budget_exit_treatment on the group root; this layer is its 'Follow ownership' value).
+                        Under 'Follow ownership' only, the budget twin of gold_ownership_exit_journal: for each
+                        exit event (G, E, P) of gold_budget_ownership_exits whose method before is 'full' or
+                        'proportional', and each (scenario, cycle, layer) whose Cycle's fiscal year is P's year,
+                        a journal in P that reverses the cumulative amount through P of E's non-equity balance
+                        sheet (line 0), 'UNBALANCED' (Q4 a), 'CTA' (the cta layer plus the nci_attribution CTA
+                        leg, line 103) and the root's nci_account (line 104), balanced on line 199: the root's
+                        exit_gain_loss_account for a 'bare' exit, its disposal_gain_loss_account for a
+                        'disposal' exit (Q2 b: the budget has no disposal journal, so a full Business Disposal's
+                        link end derecognises here, against the account the actuals book it to). A blank
+                        balancing account posts nothing for that event. journal_id is
+                        'EXIT_{group}_{entity}_{FY}_P{period}_{scenario}_{cycle}_{layer}'. Dimensions blank
+                        (deal-journal rule). Q2 and Q4 were taken under the standing rule, 5 Dec 2026 (konsol#552
+                        comment). NOT YET: the exit period's P&L stays whole; line 105, the partial-period P&L
+                        by partial_period_treatment (Q3 a), is a later task (D9).
 
-   G + (-L x C x s) + (-(G - L x C x s)) = 0, and the attribution journal nets to 0 on its own, so
+   G + (-L x C x s) + (-(G - L x C x s)) = 0, and the attribution and exit journals each net to 0, so
    within one (group, scenario, cycle, layer, entity, period) the layers sum to 0 by construction
    (assert_budget_consolidated_balances, error); assert_budget_consolidated_plugs_hand_table pins
    the two plugs as literals on a double-entry and on a P&L-only fixture.
@@ -73,7 +89,8 @@
    - 'ic_elimination' (konsol#427): a budget has no partner, so no intercompany pair exists to
      eliminate. This model is the budget BEFORE ELIMINATIONS, and every reader labels it so.
    - deal journals ('acquisition', 'goodwill_amortisation', 'disposal', 'pnl_proration'),
-     'topside' and 'equity_method' (konsol#425): actuals-only journals with no scenario key.
+     'topside' and 'equity_method' (konsol#425): actuals-only journals with no scenario key. The one
+     exception is the ownership exit, present under 'Follow ownership' (konsol#552, above).
 
    A table, rebuilt whole with gold_consolidated_budget_tb (S4-Q4 a): no orchestrator scope. Nothing
    here reads or is read by the close (gold_fully_consolidated_tb, the close fingerprint;
@@ -386,8 +403,229 @@ nci_attribution as (
     where abs(result_share + cta_share) > 0.000001
 ),
 
-{# Union of the four layers; 'ic_elimination', the deal journals, 'topside' and 'equity_method'
-   are absent by decision (konsol#427, #425): see the header. #}
+{# Layer 'ownership_exit' (konsol#552 step 1; decided 18 Nov 2026 by Deepak Pai, option C, value
+   'Follow ownership'; Q2 b and Q4 a taken under the standing rule, 5 Dec 2026). The budget twin of
+   gold_ownership_exit_journal: one journal per exit event (G, E, P) of gold_budget_ownership_exits and per
+   consolidation (scenario, cycle, layer) whose Cycle's fiscal year is P's year. Posted in P, in group currency,
+   dimensions blank (the deal-journal rule, 3 Oct 2026). It reverses what this model carried for E through AND
+   including P, read from the layers above, and is balanced by construction:
+     (0)   every non-equity balance-sheet account of E (gold_consolidated_budget_tb's group_amount, the
+           'entity' layer summed over the dimensions; equity is silver_main_accounts.is_equity, as the actuals)
+     (-)   'UNBALANCED', the 'unbalanced' layer (Q4 a: everything carried for E is derecognised)
+     (103) 'CTA', the 'cta' layer plus the nci_attribution CTA leg
+     (104) the root's nci_account, the nci_attribution NCI line (its retained-earnings leg stays, IFRS 10.B98)
+     (199) the balance: exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal'
+           exit (Q2 b, as the actuals book a full Business Disposal). Blank account: nothing is posted for the
+           event, and a separate ERROR test names it.
+   Lower bound, as the actuals: after an earlier in-scope exit of (G, E) the next one reverses only from the
+   period after it (that journal derecognised everything up to and including its period). #}
+budget_exit_policy as (
+    select
+        consolidation_group,
+        any(budget_exit_treatment) as exit_treatment,
+        any(exit_gain_loss_account) as exit_account,
+        any(disposal_gain_loss_account) as disposal_account
+    from {{ source('epm_gold', 'consolidation_groups') }}
+    where data_area_id = ''
+    group by consolidation_group
+),
+
+budget_exit_events as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        toUInt16(x.fiscal_year) as exit_year,
+        toUInt16(x.fiscal_period) as exit_period,
+        if(x.exit_kind = 'disposal', bp.disposal_account, bp.exit_account) as balancing_account
+    from {{ ref('gold_budget_ownership_exits') }} as x
+    inner join budget_exit_policy as bp
+        on bp.consolidation_group = x.consolidation_group
+    where bp.exit_treatment = 'Follow ownership'
+      and x.method_before in ('full', 'proportional')
+),
+
+{# 0 = no earlier exit of (G, E): all history #}
+budget_exit_bounds as (
+    select
+        e.*,
+        lagInFrame(toUInt32(e.exit_year) * 1000 + e.exit_period, 1, toUInt32(0)) over (
+            partition by e.consolidation_group, e.data_area_id
+            order by e.exit_year, e.exit_period
+            rows between unbounded preceding and current row
+        ) as previous_exit_ord
+    from budget_exit_events as e
+),
+
+{# a blank balancing account posts nothing (no fallback to the other account) #}
+budget_posting_exits as (
+    select
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
+        if(previous_exit_ord = 0, toUInt32(0), previous_exit_ord + 1) as from_ord
+    from budget_exit_bounds
+    where balancing_account != ''
+),
+
+budget_cycle_years as (
+    select name as cycle_name, any(toUInt16(fiscal_year)) as cycle_year
+    from {{ source('epm_staging', 'budget_cycles') }}
+    group by name
+),
+
+exit_equity_accounts as (
+    select main_account_id, max(is_equity) as equity_flag
+    from {{ ref('silver_main_accounts') }}
+    group by main_account_id
+),
+
+{# Every amount this model carries for E on the lines the journal reverses, per consolidation and period. #}
+exit_carried_sources as (
+    select
+        b.consolidation_group as consolidation_group,
+        b.data_area_id as data_area_id,
+        toUInt16(b.fiscal_year) as src_year,
+        toUInt16(b.fiscal_period) as src_period,
+        b.scenario_id as scenario_id,
+        b.cycle as cycle,
+        b.layer as layer,
+        b.reporting_currency as reporting_currency,
+        b.main_account as main_account,
+        b.account_name as account_name,
+        toFloat64(b.group_amount) as src_amount
+    from {{ ref('gold_consolidated_budget_tb') }} as b
+    left join exit_equity_accounts as ea
+        on ea.main_account_id = b.main_account
+    where b.is_balance_sheet = 1
+      and coalesce(ea.equity_flag, 0) = 0
+
+    union all
+
+    select
+        consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period),
+        scenario_id, cycle, layer, reporting_currency, main_account, account_name, toFloat64(amount)
+    from unbalanced_entries
+
+    union all
+
+    select
+        consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period),
+        scenario_id, cycle, layer, reporting_currency, main_account, account_name, toFloat64(amount)
+    from cta_entries
+
+    union all
+
+    select
+        consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period),
+        scenario_id, cycle, layer, reporting_currency, 'CTA', 'CTA', toFloat64(-cta_share)
+    from journal
+    where abs(cta_share) > 0.000001
+
+    union all
+
+    select
+        consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period),
+        scenario_id, cycle, layer, reporting_currency, nci_account, nci_name, toFloat64(result_share + cta_share)
+    from journal
+    where abs(result_share + cta_share) > 0.000001
+),
+
+{# the to-date carried amount per exit, consolidation and account: every period up to AND including P, by
+   tuple, from the lower bound; only consolidations whose Cycle's fiscal year is P's year #}
+exit_carried as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        x.exit_year as exit_year,
+        x.exit_period as exit_period,
+        x.balancing_account as balancing_account,
+        s.scenario_id as scenario_id,
+        s.cycle as cycle,
+        s.layer as layer,
+        any(s.reporting_currency) as group_currency,
+        s.main_account as main_account,
+        any(s.account_name) as source_account_name,
+        sum(s.src_amount) as carried_amount
+    from exit_carried_sources as s
+    inner join budget_posting_exits as x
+        on x.consolidation_group = s.consolidation_group
+        and x.data_area_id = s.data_area_id
+    inner join budget_cycle_years as cy
+        on cy.cycle_name = s.cycle
+    where cy.cycle_year = x.exit_year
+      and (s.src_year, s.src_period) <= (x.exit_year, x.exit_period)
+      and toUInt32(s.src_year) * 1000 + s.src_period >= x.from_ord
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, x.exit_year, x.exit_period,
+             x.balancing_account, s.scenario_id, s.cycle, s.layer, s.main_account
+),
+
+exit_reversal_lines as (
+    select
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
+        scenario_id, cycle, layer, group_currency, main_account,
+        if(source_account_name != '', source_account_name, main_account) as line_account_name,
+        -carried_amount as line_amount
+    from exit_carried
+    where abs(carried_amount) > {{ materiality_floor() }}
+),
+
+{# line (199). Its own alias, so no WHERE re-expands an aggregate. #}
+exit_balancing as (
+    select
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
+        scenario_id, cycle, layer,
+        any(group_currency) as balancing_currency,
+        -sum(line_amount) as balancing_amount
+    from exit_reversal_lines
+    group by consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+             balancing_account, scenario_id, cycle, layer
+),
+
+exit_lines as (
+    select
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+        scenario_id, cycle, layer, group_currency as line_currency,
+        main_account as line_account, line_account_name, line_amount
+    from exit_reversal_lines
+
+    union all
+
+    select
+        b.consolidation_group, b.data_area_id, b.fiscal_year, b.fiscal_period, b.exit_year, b.exit_period,
+        b.scenario_id, b.cycle, b.layer, b.balancing_currency,
+        b.balancing_account,
+        if(nn.account_name != '', nn.account_name, 'Gain or loss on ownership exit'),
+        b.balancing_amount
+    from exit_balancing as b
+    left join nci_names as nn
+        on nn.main_account_id = b.balancing_account
+    where abs(b.balancing_amount) > {{ materiality_floor() }}
+),
+
+ownership_exit as (
+    select
+        consolidation_group,
+        data_area_id,
+        fiscal_year,
+        fiscal_period,
+        line_account as main_account,
+        line_account_name as account_name,
+        {{ dim_empty_strings(dims=get_budget_dimensions(), trailing=true) }}
+        scenario_id,
+        cycle,
+        layer,
+        line_currency as reporting_currency,
+        line_amount as amount,
+        'ownership_exit' as adjustment_type,
+        concat('EXIT_', consolidation_group, '_', data_area_id, '_', toString(exit_year), '_P',
+               toString(exit_period), '_', scenario_id, '_', cycle, '_', layer) as journal_id
+    from exit_lines
+),
+
+{# Union of the five layers; 'ic_elimination', the deal journals other than the ownership exit, 'topside' and
+   'equity_method' are absent by decision (konsol#427, #425, #552): see the header. #}
 all_layers as (
     select * from entity_balances
     union all
@@ -396,6 +634,8 @@ all_layers as (
     select * from cta_entries
     union all
     select * from nci_attribution
+    union all
+    select * from ownership_exit
 )
 
 {# max() over the empty `refusal` is 0; a non-empty `refusal` raises with its message. #}
