@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **253** |
-| carrying their reasoning | 227 |
-| citing the issue that caused them | 227 |
+| assertions | **255** |
+| carrying their reasoning | 229 |
+| citing the issue that caused them | 229 |
 | severity `warn` (reports, does not stop a build) | 34 |
-| severity `error` (stops the build, and its children) | 219 |
+| severity `error` (stops the build, and its children) | 221 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -28,7 +28,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Currency and translation](#currency-and-translation) — 37
 - [Ownership and the consolidated result](#ownership-and-the-consolidated-result) — 26
 - [Acquisitions and disposals](#acquisitions-and-disposals) — 17
-- [Intercompany](#intercompany) — 20
+- [Intercompany](#intercompany) — 21
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
@@ -36,7 +36,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
-- [Other](#other) — 17
+- [Other](#other) — 18
 
 ---
 
@@ -935,6 +935,14 @@ No elimination slice may be moved further than it moved itself. THE ASSERTION NO
 A balance-basis intercompany side is eliminated TO DATE, per slice, in proportion to each slice's TO-DATE balance. gold_ic_eliminations values a balance-sheet pair at its balance to date and posts each period the CHANGE in that to-date elimination (decision 14). A slice split by the period's MOVEMENT is therefore the wrong base: when the partner books a period late, the side moved nothing in the period the leg is posted, and the whole leg fell on the blank slice; when the side reclassifies its receivable between two cost centres, the leg is 0 and the first cost centre kept an elimination against a balance it no longer holds. Every per-period check in this layer passes on both, because they compare one period's leg with one period's movement. This test compares CUMULATIVE amounts, which is the only grain where the defect is visible. For every balance-basis MATCHED leg side (entity, partner, account) and every period in which that side or its leg changes, the expected to-date elimination on a slice is L(t) x aligned_s(t) / aligned_gross(t) where L(t) is the side's matched elimination to date (the sum of what gold_ic_eliminations posted), aligned_s(t) is the slice's to-date balance when it points the same way as the side's to-date net (decision 2B: an opposing slice takes nothing), and aligned_gross(t) their sum. When aligned_gross does not cover leg_coverage() x |L(t)| (decision 1B), the whole L(t) is expected on the blank slice instead. Coverage is decided at the group currency's ISO minor unit, through ic_leg_covered(), the macro the model uses (konsolidat#395, option B, Deepak Pai, 27 Nov 2026). Expected amounts are summed over every side that shares the account, and compared with the cumulative ic_elimination rows of gold_fully_consolidated_tb on that account and slice. Out of scope, on purpose: an account that ever carries a DIFFERENCE leg. Its blank-slice difference would mix into the cumulative amounts compared here. Since konsolidat#245 Q1 A (Deepak Pai, 21 Nov 2026) the difference entry sits on the blank slice on both legs; assert_ic_difference_on_the_blank_slice asserts that. Movement-basis (P&L) pairs are period-valued and are covered by assert_ic_slice_not_moved_past_its_own. Error severity: a slice left with an elimination it no longer holds is a wrong consolidated number that every total-based check accepts.
 
 <sub>`error (default)` · `tests/assert_ic_slice_to_date_eliminated.sql` · konsolidat#245 konsolidat#260 konsolidat#395</sub>
+
+### `ic_unmatched_respects_materiality_floor`
+
+**konsolidat#209, option B (decided by Deepak Pai, 27 Nov 2026): the materiality floor is the GROUP'S, declared on its root row or half the minor unit of its reporting currency, never one constant for every group.**
+
+gold_ic_unmatched lists an intercompany balance with no partner only when it is at or above the floor. Under the old constant 0.005 a JPY group listed a 0.4-yen rounding residue (there is no such amount: the smallest yen is 1) while a three-decimal group had its 0.004 swallowed. This test reads the model's output against the same per-group floor the model must use: a listed row below its group's floor is a row the model judged at some other floor. The floor comes from materiality_floor(consolidation_group) (macros/materiality.sql), so a group in the output with no resolvable floor ERRORS here as it does in the model, naming this issue; assert_materiality_floor_resolved lists such groups. Error severity: a listed sub-floor amount is a false exception on the intercompany report, and a swallowed above-floor amount (the three-decimal case) is a real one hidden; the two-currency fixture covers both directions. Fixtures: test_fixtures/assert_ic_unmatched_respects_materiality_floor.two_currencies.sql (build: a JPY group and a USD group, pass), test_fixtures/assert_ic_unmatched_respects_materiality_floor.must_flag.sql (a seeded 0.4-yen row: 1 result).
+
+<sub>`error (default)` · `tests/assert_ic_unmatched_respects_materiality_floor.sql` · konsolidat#209</sub>
 
 ### `unrealized_profit_at_operator_share`
 
@@ -1959,6 +1967,14 @@ The fixture (test_fixtures/assert_latest_estimate_hand_table.sql) declares FY202
 A round is (scenario_id, as_of_date): every approved Cycle sharing the as-of, one per fiscal year the horizon touches (Q24 a). Its horizon is the LONGEST horizon_periods among those Cycles (forecast_rounds(), macros/forecast_rounds.sql, the one definition both models read); a Cycle's own shorter horizon does not cut the round short. Worked out by hand on the horizon fixture (test_fixtures/assert_forecast_accuracy_horizon_hand_table.sql): round A as of 2026-09-30 (FY2026 P9) has a FY2026 Cycle at horizon 12 and a FY2027 Cycle at horizon 3, so its FY2027 forecast P1-P4 (lags 4-7) is in the estimate; cut at the FY2027 Cycle's own 3 it was missing, while accuracy measured the same periods. Round B as of 2026-12-31 (FY2026 P12, horizon 2) keeps FY2027 P1-P2; P3 (lag 3) is beyond. Each Cycle's estimate stays in its own fiscal year, and a forecast row at or before the as-of is replaced by the actual. The multiset diff and rounding are assert_latest_estimate_hand_table's (UNION ALL + GROUP BY, never count() over EXCEPT, konsolidat#361). Vacuous where the fixture's scenario ZZ_FC_HZN is absent (every real site, and the full CI build): no expected row is built and only ZZ_FC_HZN's produced rows are read. ZZ_FC_HZN is present when a Budget Cycle names it (the build-mode fixture) or when gold_latest_estimate holds it (the test-mode must_flag). Not a `fixture_only_tests` test (see assert_latest_estimate_hand_table).
 
 <sub>`error` · `tests/assert_latest_estimate_horizon_hand_table.sql` · konsol#348 konsolidat#361 konsolidat#376</sub>
+
+### `materiality_floor_resolved`
+
+**konsolidat#209, option B (decided by Deepak Pai, 27 Nov 2026): every consolidation group has a materiality floor, declared on its root row or derived from its reporting currency's ISO minor unit.**
+
+Every comparison in the consolidation reads the floor per group (materiality_floor(group_expr), macros/materiality.sql) and ERRORS when a group that reaches it has none; the error names this issue and gold_materiality_floor. This test is the readable form of the same refusal: one row per group that cannot be resolved, with the reason (no root row; no reporting currency on the root row; a reporting currency with no currencies row). A group with no data never reaches a comparison and would otherwise stay silently unjudgeable; it is named here so the setup gap is fixed before the data arrives. Never a default: join_use_nulls=0 would read a missing minor unit as 0 (the JPY scale) and nobody could tell it from a declared one, which is why the model derives the unresolved rows by NOT IN and this test reads its `resolved` flag rather than testing a joined column for ''. Error severity: a group judged at a floor nobody declared or derived is the silent fallback konsol#247 forbids. Fixtures: test_fixtures/assert_materiality_floor_resolved.sql (two currencies, one declared: pass), test_fixtures/assert_materiality_floor_resolved.must_flag.sql (3 unresolved groups).
+
+<sub>`error (default)` · `tests/assert_materiality_floor_resolved.sql` · konsol#247 konsolidat#209</sub>
 
 ### `method_declared_for_multi_path`
 

@@ -1,10 +1,117 @@
-{# The materiality floor (konsolidat#209): the half-cent below which an
-   amount is treated as zero when posting or reconciling. One definition, so
-   a later change (a group-declared floor, a currency-scaled floor) is one
-   edit. In SQL write {{ materiality_floor() }}; inside a Jinja expression,
-   materiality_floor(). tests/test_materiality_literal.py keeps the literal
-   out of every other model, macro and test. #}
-{% macro materiality_floor() %}0.005{% endmacro %}
+{# ============================================================
+   The materiality floor (konsolidat#209): the amount below which a posting,
+   a reconciliation difference or a tie-out gap is treated as zero.
+
+   Policy, decided by Deepak Pai, 18 Sep 2026: the floor is declared on the
+   Consolidation Group ROOT (`materiality_floor`, a Float); when it is blank
+   (0) the floor is half the smallest unit of the group's reporting currency,
+   read from ISO Currency.minor_unit (konsol writes epm_gold.currencies):
+   minor unit 2 -> 0.005, 0 -> 0.5, 3 -> 0.0005. A flat 0.005 for everyone
+   was rejected: it is a hundred times too fine for a zero-decimal currency
+   and ten times too coarse for a three-decimal one.
+
+   Mechanism, decided by Deepak Pai, 27 Nov 2026: option B. The floor is
+   resolved PER GROUP IN SQL from epm_gold.consolidation_groups and
+   epm_gold.currencies, never passed as a dbt var, so a shell `dbt build`, an
+   Assertion Run and an orchestrator build all read the same floor with
+   nothing to pass. gold_materiality_floor is the inspection record (declared,
+   default, effective, source per group). Rejected: A, one floor per build
+   (wrong for a site with a USD group and a JPY group); C, a per-group map
+   passed with --vars (two resolvers).
+
+   How to write a comparison:
+     * an amount in a group's REPORTING currency (group_amount, a journal
+       line, a translated side):   abs(x) > {{ materiality_floor('consolidation_group') }}
+       inside a Jinja expression:  'abs(x) > ' ~ materiality_floor('consolidation_group')
+     * an amount in another currency (an entity's local amount, a deal
+       header in its own currency): {{ currency_materiality_floor('currency_a') }}
+       which is half that currency's minor unit; a group's declared floor is
+       a reporting-currency figure and does not apply to it.
+   tests/test_materiality_literal.py keeps the literal 0.005 and the old
+   argument-less call out of every model, macro and test.
+
+   Why a scalar Map and not a join. ClickHouse 24.8 has no correlated
+   subquery, so "this row's group's floor" is an uncorrelated scalar
+   subquery that builds Map(group -> floor) once per query, indexed by the
+   row's group. A call site therefore stays a one-line comparison instead of
+   a join threaded through every CTE and HAVING.
+
+   Why it throws. join_use_nulls=0 would read a missing group or minor unit
+   as 0, and nobody could tell 0 from a declared JPY scale. A group that
+   reaches a comparison without a resolvable floor (no root row, no
+   reporting currency, or a currency with no currencies row) must FAIL
+   loudly, never fall back to 0.005: throwIf ERRORS the query, naming this
+   issue and gold_materiality_floor, whose rows name the group and the
+   problem; assert_materiality_floor_resolved refuses the build with the
+   same list. ClickHouse evaluates `and`, `or`, `if` and `multiIf` lazily
+   for functions that can throw (short_circuit_function_evaluation), so a
+   guarded branch (`has_root = 1 and abs(x) > floor`) does not throw for
+   the rows the guard excludes.
+   ============================================================ #}
+
+{# THE ONE PATH from a group to its floor: the root row (data_area_id '')
+   INNER JOINed to the currencies row of its reporting currency, one row per
+   group that HAS a floor. declared_floor is the root's materiality_floor
+   (0 = blank, Float columns do not distinguish them); default_floor is half
+   a minor unit; effective_floor is the declared one when > 0, else the
+   default; floor_source says which. A group not in this relation has no
+   floor: gold_materiality_floor lists it with the reason. Aggregated with
+   any() per column so a duplicated root row cannot double a group
+   (assert_consolidation_group_root_unique names the duplicate). #}
+{% macro group_materiality_floors() -%}
+(select
+     g.consolidation_group as consolidation_group,
+     any(g.reporting_currency) as currency,
+     toInt32(any(c.minor_unit)) as minor_unit,
+     toFloat64(any(g.materiality_floor)) as declared_floor,
+     0.5 * pow(10, -toInt32(any(c.minor_unit))) as default_floor,
+     if(toFloat64(any(g.materiality_floor)) > 0,
+        toFloat64(any(g.materiality_floor)),
+        0.5 * pow(10, -toInt32(any(c.minor_unit)))) as effective_floor,
+     if(toFloat64(any(g.materiality_floor)) > 0, 'declared', 'currency minor unit') as floor_source
+ from {{ source('epm_gold', 'consolidation_groups') }} as g
+ inner join {{ source('epm_gold', 'currencies') }} as c
+     on c.currency_code = g.reporting_currency
+ where g.data_area_id = ''
+ group by g.consolidation_group)
+{%- endmacro %}
+
+{# Map(consolidation_group -> effective_floor), one scalar subquery per query. #}
+{% macro _materiality_floor_map() -%}
+(select mapFromArrays(groupArray(consolidation_group), groupArray(effective_floor)) from {{ group_materiality_floors() }})
+{%- endmacro %}
+
+{# The group's effective floor for the row whose group is `group_expr` (a
+   column or expression in scope, e.g. 'consolidation_group' or
+   'd.consolidation_group'). Throws when the group has no floor; see the
+   header. TRANSITIONAL: with no argument it is still the old constant, so
+   the call sites can move one commit at a time; the argument becomes
+   required when the last one has moved (tests/test_materiality_literal.py). #}
+{% macro materiality_floor(group_expr=none) -%}
+{%- if group_expr is none -%}
+0.005
+{%- else -%}
+if(throwIf(not mapContains({{ _materiality_floor_map() }}, {{ group_expr }}), 'konsolidat#209: a consolidation group in this query has no materiality floor (no root row, no reporting currency, or a reporting currency with no ISO minor unit on record); gold_materiality_floor names it'), 0.0, {{ _materiality_floor_map() }}[{{ group_expr }}])
+{%- endif -%}
+{%- endmacro %}
+
+{# Map(currency_code -> half a minor unit). #}
+{% macro _currency_floor_map() -%}
+(select mapFromArrays(groupArray(currency_code), groupArray(half_unit))
+ from (select currency_code, 0.5 * pow(10, -toInt32(any(minor_unit))) as half_unit
+       from {{ source('epm_gold', 'currencies') }} group by currency_code))
+{%- endmacro %}
+
+{# Half a minor unit of the currency `currency_expr` names: the floor for an
+   amount that is NOT in a group's reporting currency (an entity's local
+   amount, a deal header stated in its own currency). The decided default
+   rule applied to the amount's own currency; a group's declared floor is a
+   reporting-currency figure and is not read here. Throws when the currency
+   has no currencies row (konsol writes one per ISO Currency), so a blank
+   or unknown currency is refused, never judged at 0. #}
+{% macro currency_materiality_floor(currency_expr) -%}
+if(throwIf(not mapContains({{ _currency_floor_map() }}, {{ currency_expr }}), 'konsolidat#209: a currency in this query has no ISO minor unit on record (epm_gold.currencies, written from konsol ISO Currency), so no materiality floor can be derived for it'), 0.0, {{ _currency_floor_map() }}[{{ currency_expr }}])
+{%- endmacro %}
 
 {# konsolidat#245. REMOVED: divisible_share().
 
@@ -56,7 +163,9 @@
    has_minor_unit, which is 0 only on a join miss. A group not in it is
    refused or reported by the caller's test, never judged at a default:
    assert_topside_journal_balanced ('no currency') and
-   assert_ic_group_currency_has_minor_unit. #}
+   assert_ic_group_currency_has_minor_unit. group_materiality_floors() above
+   is the same path with the floor derived; the two agree by construction
+   (same root row, same currencies row). #}
 {% macro group_minor_units() -%}
 (select
      g.consolidation_group as consolidation_group,

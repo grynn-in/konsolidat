@@ -67,6 +67,10 @@ INSERT INTO epm_staging.fiscal_periods (fiscal_year, fiscal_period, period_code,
 -- epm_staging.entities: 9 rows
 INSERT INTO epm_staging.entities (data_area_id, entity_name, parent_entity, is_group, status, accounting_currency, country, erp_source) VALUES ('ZZ7','ZZ7 test','',0,'Active','USD','',''),('ZZA','ZZA test','',0,'Active','USD','',''),('ZZB','ZZB test','',0,'Active','USD','',''),('ZZC','ZZC test','',0,'Active','USD','',''),('ZZD','ZZD test','',0,'Active','EUR','',''),('ZZE','ZZE test','',0,'Active','USD','',''),('ZZH','ZZH test','',0,'Active','USD','',''),('ZZQ','ZZQ test','',0,'Active','USD','',''),('ZZS','ZZS test','',0,'Active','USD','','');
 
+-- epm_gold.currencies: 1 row. konsolidat#209: every group's reporting currency needs a minor unit on
+-- record, or its materiality floor cannot be derived and the build refuses it.
+INSERT INTO epm_gold.currencies (currency_code, currency_name, symbol, minor_unit) VALUES ('USD','US Dollar','$',2);
+
 -- epm_gold.consolidation_groups: 11 rows
 INSERT INTO epm_gold.consolidation_groups (consolidation_group, data_area_id, entity_name, reporting_currency, ic_difference_account, ic_difference_tolerance, nci_account, exit_gain_loss_account) VALUES ('ZZSUB','ZZS','ZZS','USD','',0,'',''),('ZZGRP','ZZQ','ZZQ','USD','',0,'',''),('ZZGRP','ZZH','ZZH','USD','',0,'',''),('ZZGRP','ZZE','ZZE','USD','',0,'',''),('ZZGRP','ZZ7','ZZ7','USD','',0,'',''),('ZZGRP','ZZD','ZZD','USD','',0,'',''),('ZZGRP','ZZC','ZZC','USD','',0,'',''),('ZZGRP','ZZB','ZZB','USD','',0,'',''),('ZZGRP','ZZA','ZZA','USD','',0,'',''),('ZZSUB','','ZZ sub-group','USD','',0,'',''),('ZZGRP','','ZZ group','USD','ZZ2100',5,'ZZ3400','ZZ4900');
 
