@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **253** |
-| carrying their reasoning | 227 |
-| citing the issue that caused them | 227 |
+| assertions | **254** |
+| carrying their reasoning | 228 |
+| citing the issue that caused them | 228 |
 | severity `warn` (reports, does not stop a build) | 34 |
-| severity `error` (stops the build, and its children) | 219 |
+| severity `error` (stops the build, and its children) | 220 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -27,7 +27,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Trial balance intake](#trial-balance-intake) — 20
 - [Currency and translation](#currency-and-translation) — 37
 - [Ownership and the consolidated result](#ownership-and-the-consolidated-result) — 26
-- [Acquisitions and disposals](#acquisitions-and-disposals) — 17
+- [Acquisitions and disposals](#acquisitions-and-disposals) — 18
 - [Intercompany](#intercompany) — 20
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
@@ -719,6 +719,14 @@ PR #203 review 2): a submitted Business Disposal whose group has not declared an
 gain or loss. konsolidat#198 (row J6b): rewritten to read epm_staging.business_disposals instead of ownership_periods, and gold_business_disposal_journal instead of gold_disposal_adjustments. Why: since konsolidat#198 the disposal lives on the submitted Business Disposal document (submit = approval), and gold_business_disposal_journal posts the balanced disposal journal from it; gold_disposal_adjustments, which posted the one-sided 'disposal_gain_loss' row this test used to look for, is gone. The Ownership Period only carries the effective share and the consolidation window, so an Ownership Period flagged is_disposal is no longer a deal the warehouse must account for (on the stack the deals are still Drafts: nothing submitted, nothing owed). Coupling this test to ownership_periods would flag every disposal window for no reason. Flags a submitted disposal whose journal has no `gain_loss` line. Two causes, both worth the accountant's eye: * a retained interest (retained_interest_pct > 0): the journal posts only full disposals; the remeasurement of the interest kept is out of scope (design §5, §7) and must be booked as a manual topside, so the disposal is NAMED here rather than posted wrong or silently skipped; * no posting at all: the group has no root row in consolidation_groups, or the disposal date is outside the declared calendar (row J7's guard names the missing declaration itself). A disposal whose proceeds equal the carrying amount to the cent has no gain_loss line either and is named here too; that coincidence is worth a look.
 
 <sub>`error (default)` · `tests/assert_disposal_gain_loss_exists.sql` · konsolidat#198</sub>
+
+### `disposal_hand_table`
+
+**konsolidat#310 Q3 B (decided 22 Nov 2026 by Deepak Pai;**
+
+build questions 5 Dec 2026): one rule for what the group carries for an entity (macro carried_amounts()), read by gold_ownership_exit_journal and gold_business_disposal_journal. assert_disposal_journal_balances proves a disposal journal sums to zero; it does not prove WHICH lines it posts. This test pins each line of the disposal journal to a hand value, by (group, entity, year, period, line_no, account, amount). Severity ERROR: a wrong disposal line is a wrong gain or loss and a wrong consolidated balance sheet. Fixture: test_fixtures/assert_disposal_hand_table.sql (must pass), .must_flag.sql (flags 2). Fixture B (task list tasks-retained-310.md): ZZRB, held 70% full by ZZRG and sold in full (70%) for 840 on 2026-02-28 (FY2026 P2). Hand values (group currency USD; the fixture's header works them out): line 0   ZZ1100 -1,250 | ZZ2100 +250       net assets 1,000 derecognised line 103 CTA +35                            the group's 70% of the CTA of -50 (IAS 21.48B); the minority's 15 leaves inside the NCI line 104 ZZ3400 +300                        the cumulative NCI: 270 at acquisition + 30 attributed (IFRS 10.B98(a)(ii)) line 111 ZZ1000 +840                        proceeds line 199 ZZ4950 -175                        gain 175 = 840 - (1,000 - 300) + 35 Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a wrong amount. No EXCEPT (konsolidat#361). Only the groups and entities in the expected table are judged, and the expected table applies only where the fixture's entity ZZRB exists, so other fixtures and sites are unaffected.
+
+<sub>`error` · `tests/assert_disposal_hand_table.sql` · konsolidat#310 konsolidat#361</sub>
 
 ### `disposal_has_balances`
 
