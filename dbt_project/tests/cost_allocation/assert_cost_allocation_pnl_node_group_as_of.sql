@@ -8,7 +8,7 @@
    without the closure's valid_from / valid_to filter joins ZZ_ML to both groups in both periods (ZZ_MG2 100
    in P6, ZZ_MG1 200 in P7) and fails here; so does one without the leaf tranche filter.
 
-   Without hierarchy ZZH_MV (a site that did not load the fixture) there is nothing to check and no rows:
+   Without hierarchy ZZH_MV in gold_reporting_hierarchy (a site that did not load the fixture) there is nothing to check and no rows:
    the allocation build runs every allocation test on every site, so it must not flag the fixture's nodes as
    missing there. Fixtures: pnl_node_group_move.sql, assert_cost_allocation_pnl_node_group_as_of.must_flag.sql. #}
 {{ config(severity='error') }}
@@ -38,7 +38,9 @@ expected as (
 ),
 
 present as (
-    select count() as n from actual
+    {# the fixture tree, not the rollup: a model that emits no ZZH_MV rows must
+       fail here (re-review m2), not pass as "fixture not loaded" #}
+    select count() as n from {{ ref('gold_reporting_hierarchy') }} where hierarchy_name = 'ZZH_MV'
 )
 
 select
