@@ -376,18 +376,21 @@ jobs:
     # and was cancelled. Each shard prepares its own throwaway ClickHouse
     # (service container per matrix job) and runs every third fixture by sorted
     # path (scripts/fixture_gate.py --shard K/N). Matrix jobs are named
-    # "test fixtures make their tests pass or flag (1)" .. "(3)".
+    # "test fixtures make their tests pass or flag (1)" .. "(4)".
     # History: 45 min until 11 Nov 2026; 75 min then, because #345 took the
     # fixtures from 153 to 186 and main was cancelled at 45 min twice (~14 s
     # each, run one by one); 3 x 45 min from 17 Nov 2026; 3 x 60 min from
     # 22 Nov 2026: with #357's journal close and #358's exits, 382 fixtures, a
     # consolidated-TB fixture takes ~90 s and shard 1 ran 128/128 OK in 44.6 min,
-    # cancelled at 45. A 4th shard is the lasting fix.
+    # cancelled at 45. A 4th shard is the lasting fix. 4 x 60 min from 5 Dec
+    # 2026: with #412's budget exits and the konsolidat#652 review fixtures,
+    # shard 3 of 3 ran 151 fixtures and was cancelled at 60 min (shards 1 and 2
+    # took 52 and 49 min).
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     # konsolidat#266 (Deepak Pai, 11 Oct 2026, option G-1). Every fixture in
     # dbt_project/test_fixtures runs: a `.must_flag.` fixture must make its
     # test FAIL or WARN, any other must make it PASS. A test that cannot fail
