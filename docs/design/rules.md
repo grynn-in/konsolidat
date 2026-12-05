@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **255** |
-| carrying their reasoning | 230 |
-| citing the issue that caused them | 229 |
-| severity `warn` (reports, does not stop a build) | 34 |
-| severity `error` (stops the build, and its children) | 221 |
+| assertions | **261** |
+| carrying their reasoning | 236 |
+| citing the issue that caused them | 235 |
+| severity `warn` (reports, does not stop a build) | 35 |
+| severity `error` (stops the build, and its children) | 226 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 54
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 60
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
@@ -1401,6 +1401,54 @@ A run frozen at approval keeps the amounts it was approved at (gold_cost_allocat
 Rows returned are violations: a backfill UPDATE recorded against the frozen table when the table held no blank hop_kind before the build. Only the fixture gate can know that, so the test is enabled only under it; on a real site the table's history legitimately holds one (the upgrade), and the test would fail for no fault. It judges only the fixture run ZZRK, whose frozen table is seeded in the new shape; the old-shape fixture's build legitimately runs the backfill and must not trip it.
 
 <sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_frozen_no_idle_backfill.sql` · konsol#269</sub>
+
+### `cost_allocation_group_pnl_booked_ties_to_ctb`
+
+**The group view's booked P&L is the consolidated trial balance's (konsol#269 option E, final stage).**
+
+gold_cost_allocation_group_pnl re-reads the CTB's translation_rate, consolidation_method and ownership_pct for each entity and period and multiplies the allocated P&L's booked amount by them, so for every (group, entity, year, period, account) that both tables hold, the view's booked amount summed over the slice's members must equal the CTB's group_amount summed over its dimensions and partners: the same local amount at the same rate times the same share (1.0 for full, the operator's share for proportional). This pins the rate and the share at once, on real rows: a view that picked the closing rate for an average account, or 100% for a joint operation, fails here. Where both exist: an account the CTB does not hold for the entity and period (a declared allocation account no trial balance row ever touched) has nothing to tie to and takes the entity-period rate by its declared fx_method (rate_source 'entity_period'); the hand table pins that case. Per allocation dimension: the view holds one row set per dimension a run allocates on, each the whole booked P&L of the slice, so each dimension's sum is compared to the CTB total on its own, never both added together. Why a Closing-type period is left out: the year-end close rows there carry the close's adjustment in retranslation_amount (konsolidat#259), so the CTB's translated sum of a P&L account is not local x rate in that period; the period type comes from the declared calendar (epm_staging.fiscal_periods). Within materiality_floor(): Float64 on both sides. Rows returned are violations: the key, both sums and the difference. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_group_pnl_booked_ties_to_ctb.sql` · konsol#269 konsolidat#259</sub>
+
+### `cost_allocation_group_pnl_conserved`
+
+**The group view conserves the group's P&L (konsol#269 option E, final stage;**
+
+option A under the standing rule, 5 Dec 2026). gold_cost_allocation_group_pnl translates each entity's allocated P&L into the group's currency at the rate and share the consolidated trial balance applies to that entity and period. Within one entity and period the allocation lines net to zero in entity currency (assert_cost_allocation_pnl_conserved), every row of the entity and period carries one share, and every account a run touches translates at the CTB's rate for that account; so when the touched accounts share one rate the translated allocated amounts of a (group, scenario, year, period, dimension) sum to zero, and the group total is the same before and after the allocation. Asserted within materiality_floor(): the amounts are Float64 products of a Decimal and a rate, as the CTB's are. Rows returned are violations, one per slice, with the sum that is not zero, the distinct rates of the accounts the runs touched and the entities. The one way a shipped build fails this is a run whose pool accounts and allocation account the chart declares at different rates (average against closing): the sent and received legs then translate differently and the difference is a translation residual the view does not invent a line for. The row names the rates, so the reader sees the cause; the fix is the chart's declaration, or a pool kept to one rate. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_group_pnl_conserved.sql` · konsol#269</sub>
+
+### `cost_allocation_group_pnl_entity_resolved`
+
+**An allocated entity the group consolidates is in the group view, or named (konsol#269 option E, final stage;**
+
+refuse / report / never promote). gold_cost_allocation_group_pnl takes each entity's rate, method and share from the consolidated trial balance rows of that entity and period, so an entity with allocated P&L rows that has no CTB row has nothing to translate with. The view emits no row for it rather than a rate it invents; this test names every such case so it cannot be missed: 1. an actual-scenario (entity, period) with allocated P&L rows that gold_entity_ownership line-consolidates into a group (method full or proportional, complete chain) but for which the CTB holds no row in that group and period: the consolidation was not built for the period, a scoped build left the slice out, or its rate was missing (the CTB build itself stops on that: assert_every_translated_currency_has_a_governed_rate); 2. an account the chart declares at the historical rate, allocated for an entity and period the CTB holds, but with no CTB row for the account: the historical rate is an as-of tranche the CTB row carries, and the view does not re-read the tranches, so the account cannot be translated. A P&L account declared historical is itself a chart error worth seeing. Equity-method and non-consolidated entities, incomplete chains and periods outside the ownership window are not errors here: they are excluded by the CTB on purpose and assert_cost_allocation_group_pnl_excluded_named lists them. Only actual scenarios: the view translates the actual scenario (the CTB is the actuals' consolidation); other scenarios are listed by that same test. Rows returned are violations: group, scenario, entity, period, the account (blank for case 1) and the problem. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_group_pnl_entity_resolved.sql` · konsol#269</sub>
+
+### `cost_allocation_group_pnl_excluded_named`
+
+**Every allocated slice the group view leaves out is listed, with its reason (konsol#269 option E, final stage;**
+
+refuse / report / never promote). gold_cost_allocation_group_pnl holds an entity's allocated P&L only where the consolidated trial balance line-consolidates the entity: method full or proportional, a complete ownership chain, inside the ownership window. The CTB excludes the rest on purpose (an associate held at equity is one line, not its accounts; 'none' consolidates nothing; a period before the acquisition or after the disposal is not the group's), and the view follows it. That exclusion is a fact a reader of the group figure must see, so this lists each allocated (scenario, entity, year, period) that is not in the view and says why: scenario not actual   the view translates the actual scenario (the CTB is the actuals' consolidation); a budget or forecast allocation is not in it (a follow-up stage over the consolidated budget); outside window        the entity has ownership history for the group but none covering the period (gold_entity_ownership. outside_ownership_window); method equity / none  not line-consolidated; chain unresolved      an ownership link is missing for the period (assert_ownership_chain_complete fails the build); in no group           the entity is in no consolidation group's ownership for the period, while the site declares at least one group (a site with no group has no group view and nothing to list). An entity the ownership consolidates but the CTB lacks is not here: that is an error, assert_cost_allocation_group_pnl_entity_resolved. Severity warn: nothing is wrong in the data; the figure is right and the reader is told what it leaves out. The Group Allocated Profit and Loss report names the same entities in its message. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`warn` · `tests/cost_allocation/assert_cost_allocation_group_pnl_excluded_named.sql` · konsol#269</sub>
+
+### `cost_allocation_group_pnl_expected_values`
+
+**The group view's hand table, value by value (konsol#269 option E, final stage).**
+
+Conservation, the tie to the CTB and the exclusion lists hold for any view that multiplies the right columns; only the numbers show that the rate is the CTB's per account, that the share is 1.0 for a full subsidiary and the operator's share for a joint operation, that an account the CTB does not hold takes the entity-period rate by its declared fx_method, and that every row carries the group's currency and the method. Fixture group ZZG presents in USD; the actual scenario is ZZSC; 2026 P1; the runs allocate on one budget dimension. ZZE1 books in EUR, full at 70% (share 1.0): Average 1.1, Closing 1.2. ZZ6000 (average) IT 1,000 -> Sales 600, Ops 400 on ZZ6999 (a declared allocation account with no trial balance row: rate_source entity_period, the Average rate as the chart declares it). ZZ4000 revenue at Sales -5,000, untouched. ZZ7000, a P&L account the chart declares at closing, Ops 100: the CTB row carries 1.2, and so does the view. In USD: IT/ZZ6000 1,100 -1,100 0; Sales/ZZ6000 0 660 660; Ops/ZZ6999 0 440 440; Sales/ZZ4000 -5,500; Ops/ZZ7000 120. ZZE2 books in USD, proportional at 50% (share 0.5), every rate 1.0: ZZ6000 IT 400 -> Ops 400; ZZ4000 at Sales -2,000. In USD at the operator's share: IT/ZZ6000 200 -200 0; Ops/ZZ6000 0 200 200; Sales/ZZ4000 -1,000. The names are fixture data, so the test is enabled only under the fixture gate (var fixture_only_tests, which scripts/fixture_gate.py passes to a fixture that names the test); on a real site it does not exist. The expected side is empty unless the fixture's allocated P&L rows are present, so the two CI legs that enable fixture-only tests pass on their own data. UNION ALL + GROUP BY multiset diff of the whole row, never EXCEPT (konsolidat#361) and no join (join_use_nulls=0 would fill a missing side with 0). The group amounts are Float64 products and are compared rounded to 6 places. Rows returned are violations: imbalance +1 is an expected row the view lacks, -1 a view row not expected; a wrong value shows as one of each.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_group_pnl_expected_values.sql` · konsol#269 konsolidat#361</sub>
+
+### `cost_allocation_group_pnl_member_on_own_dimension`
+
+**The group view's member sits on the column of its own dimension, and nowhere else (konsol#269 option E, final stage;**
+
+the stage C shape). A K.EPM read binds a dimension argument to a COLUMN named after the dimension, so gold_cost_allocation_group_pnl carries, besides `member` and `allocation_dimension`, one column per budget dimension (get_budget_dimensions()): the row's own dimension carries the member ('' = Unassigned stays ''), every other dimension column is NULL, and a row whose dimension the site has not declared In Budget has NULL on all of them (assert_cost_allocation_dimension_declared names its run). A member on a second column, or on the wrong one, would let a read that binds department count a cost-centre row. Per row: columns_set is the number of dimension columns that are not NULL, declared is whether allocation_dimension is a budget dimension; columns_set must equal declared, and when declared the own column must equal member. The columns are rendered from the site's declaration, so no dimension is named here; with none declared both sides are 0 and NULL and the test compiles. Rows returned are violations. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_group_pnl_member_on_own_dimension.sql` · konsol#269</sub>
 
 ### `cost_allocation_hop_kind_valid`
 
