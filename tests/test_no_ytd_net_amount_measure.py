@@ -2,8 +2,7 @@
 
 The dbt column gold_ytd_trial_balance.ytd_net_amount keeps its name (it is a
 true within-year YTD). The workbook generator and the shipped workbook must not
-name the old Measure in a K.EPM formula. scripts/build_consolidation_report.py
-is not checked: konsolidat#415 deletes it.
+name the old Measure in a K.EPM formula.
 """
 import os
 import unittest
