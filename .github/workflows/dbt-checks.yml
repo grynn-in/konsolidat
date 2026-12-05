@@ -48,6 +48,8 @@ on:
       - 'scripts/build_consolidation_report.py'
       - 'tests/test_report_subsections.py'
       - 'tests/test_gold_domain_coverage.py'
+      - 'tests/test_site_vars_are_build_input.py'
+      - 'docker/demo/demo.sh'
   pull_request:
     paths:
       - 'dbt_project/**'
@@ -94,6 +96,8 @@ on:
       - 'scripts/build_consolidation_report.py'
       - 'tests/test_report_subsections.py'
       - 'tests/test_gold_domain_coverage.py'
+      - 'tests/test_site_vars_are_build_input.py'
+      - 'docker/demo/demo.sh'
   workflow_dispatch:
 
 permissions:
@@ -167,6 +171,11 @@ jobs:
       # names no dimension, and the fixture builds declare their own.
       - name: no shipped dimensions
         run: python -m unittest -v tests.test_no_shipped_dimensions
+      # konsol#167: site configuration is build input. dbt_project.yml has no
+      # konsol-managed block, and every live build this repo runs (deploy.sh,
+      # demo.sh) passes the site's declaration as --vars, read from konsol.
+      - name: site config is build input, not a project edit
+        run: python -m unittest -v tests.test_site_vars_are_build_input
       # konsol#348: no period is dated by its number; the declared calendar
       # (declared_periods()) is the one source of period dates.
       - name: no calendar-month period macro
