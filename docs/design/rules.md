@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **240** |
-| carrying their reasoning | 215 |
-| citing the issue that caused them | 214 |
+| assertions | **241** |
+| carrying their reasoning | 216 |
+| citing the issue that caused them | 215 |
 | severity `warn` (reports, does not stop a build) | 31 |
-| severity `error` (stops the build, and its children) | 209 |
+| severity `error` (stops the build, and its children) | 210 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 44
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 45
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 27
@@ -1173,6 +1173,14 @@ W6): the two plug layers of gold_fully_consolidated_budget, as hand literals, ov
 premise reworded after the #368 review): a sync-drift check between the three budget write-throughs. Since S3, Budget Annual Input rows (epm_gold.budget_annual_input) and Budget Entry lines (epm_raw.budget_entries) reach ClickHouse only while their Cycle is approved, and the approved Cycle itself reaches epm_staging.budget_cycles with its Rate Set. So in a consistent warehouse every Cycle gold_spread_budget names has a budget_cycles row, and gold_consolidated_budget_tb (which joins the fact to budget_cycles on the Cycle's name) consolidates every fact row. A row here is drift between the three write-throughs, not a draft budget: a Cycle cancelled or deleted after its lines synced, a reconcile_all that repaired one table and not another, a load that seeded the fact without the Cycle. The fact rows of such a Cycle are silently not translated, so this names every (scenario, cycle) the fact holds and budget_cycles does not, with the row count and years, for konsol.clickhouse.reconcile_all() to repair. Warn, not error: the missing Cycle's rows are the only ones affected, and the rest of the budget must still build. NOT IN rather than a LEFT JOIN null test (join_use_nulls=0).
 
 <sub>`warn` · `tests/assert_budget_cycle_is_approved.sql` · konsol#348 konsolidat#368</sub>
+
+### `budget_exit_derecognises_carried`
+
+**konsol#552 step 1 (decided 18 Nov 2026 by Deepak Pai, option C;**
+
+build questions Q2 b and Q4 a taken under the standing rule, 5 Dec 2026): under 'Follow ownership' the consolidated budget derecognises an exiting entity. The actuals twin is assert_exit_derecognises_carried (konsolidat#335, X3); this test mirrors it on gold_fully_consolidated_budget (FCB). Severity ERROR (the dbt default): a budget balance sheet that still holds an entity after it left the group is a wrong consolidated figure, not a warning. Scope. Every exit event (G, E, P) of gold_budget_ownership_exits (bare and disposal alike, D2) whose method before the exit is 'full' or 'proportional', in a group whose root row (data_area_id = '') declares budget_exit_treatment exactly 'Follow ownership'. The exit account is not part of the scope: a group that follows ownership and declares no exit_gain_loss_account (or disposal_gain_loss_account for a 'disposal' exit) leaves E's balances carried, and that is flagged here too. The rule, per consolidation of its own (scenario_id, cycle, layer): for the check period Q = A, the anchor, and each later declared period of the Cycle's fiscal year, the cumulative amount to Q, summed over EVERY layer of the FCB (adjustment_type entity, unbalanced, cta, nci_attribution and ownership_exit) for data_area_id E, must be 0 (within materiality_floor()) on each of E's carried accounts: - every non-equity balance-sheet account of E in gold_consolidated_budget_tb (is_balance_sheet = 1; equity is the chart's silver_main_accounts.is_equity, as in the actuals test); - 'CTA' (the cta layer and the nci_attribution CTA leg), 'UNBALANCED' (the budget's own local imbalance, Q4 a) and the root's nci_account (the nci_attribution NCI line). Not checked, by design (IFRS 10.B98, as the actuals): the retained-earnings leg of nci_attribution and the P&L. A, the anchor, is the Regular period whose declared span holds the exit's end_date (lowest tuple), read from the calendar, as the actuals test reads it; with no end_date or no holding period, A is the event's period P. An exit is checked against a Cycle only when A falls in the Cycle's fiscal year (budget_cycles.fiscal_year): an exit in another year moves nothing in that Cycle. Check periods stop at a re-entry (Q8 a, out of step 1): from the first later period in which gold_budget_entity_ownership holds E live in G again. Second check: the ownership_exit layer sums to 0 per (group, entity, period, scenario, cycle, layer). Fixtures and the lines D6 must post (FCB adjustment_type 'ownership_exit', in P, group currency USD, dimensions blank, per scenario/cycle/layer; line 0 per account, 103 'CTA', 104 nci_account, 'UNBALANCED', 199 exit account). Group ZZXG (USD); root: nci_account ZZ3500, exit_gain_loss_account ZZ4960, disposal_gain_loss_account ZZ4970, partial_period_treatment 'Whole period', budget_exit_treatment 'Follow ownership'. Rate Set ZZBUD, EUR->USD Closing / Average: P1 1.10 / 1.10, P2 1.20 / 1.15, P3 1.25 / 1.22, P4..P6 1.30 / 1.30. Each end_date is a period's last day, so no partial period arises. .full_70pct: ZZXE (EUR), full 70%, end 2026-03-31, exit P = FY2026 P3. Cycle ZZ-CY-X1, layer base. Budget (EUR): P1 ZZ1000 +1000, ZZ4000 -1000; P2 ZZ1000 +300, ZZ2000 -100, ZZ4000 -500, ZZ5000 +200 (L = -100); P3 ZZ1000 +100, ZZ4000 -200, ZZ5000 +100; P4 ZZ1000 +50, ZZ4000 -50 (after the exit: dropped by ownership). Carried through P3 (USD): ZZ1000 1,750 (1,400 x 1.25) | ZZ2000 -125 (-100 x 1.25) | UNBALANCED +120 (P2: -(-100 x 1.20)) | CTA -124.60 (cta P2 -115, P3 -63; nci CTA leg P2 +34.50, P3 +18.90) | ZZ3500 -523.50 (nci P1 -330, P2 -138, P3 -55.50). Expected ownership_exit lines in P3: ZZ1000 -1,750 | ZZ2000 +125 | UNBALANCED -120 | CTA +124.60 | ZZ3500 +523.50 | ZZ4960 +1,096.90 (sum 0; = 1,567 net P&L less the minority's 470.10, so E's rows total 0). Red: 5 accounts x 4 check periods (P3..P6) = 20 rows. .proportional: ZZXJ (EUR), proportional 60%, end 2026-02-28, exit P = FY2026 P2. Cycle ZZ-CY-X1, layer base. Budget (EUR): P1 ZZ1000 +500, ZZ4000 -400 (L = +100); P2 ZZ1000 +100, ZZ2000 -50, ZZ4000 -100, ZZ5000 +50. Carried through P2 (USD, at the 60% share): ZZ1000 432 (600 x 1.20 x 0.6) | ZZ2000 -36 | UNBALANCED -66 (P1: -(100 x 1.10 x 0.6)) | CTA -31.50 (P2). No nci_attribution (not full). Expected ownership_exit lines in P2: ZZ1000 -432 | ZZ2000 +36 | UNBALANCED +66 | CTA +31.50 | ZZ4960 +298.50. Red: 4 accounts x 5 check periods (P2..P6) = 20 rows. .two_layers: ZZXT (EUR), full 100%, end 2026-02-28, exit P = FY2026 P2. Cycle ZZ-CY-X1, layers base and challenge, each derecognised on its own (a reversal summed across layers leaves one over- and one under-reversed). base (EUR): P1 ZZ1000 +200, ZZ4000 -200; P2 ZZ1000 +100, ZZ4000 -100. Carried through P2: ZZ1000 360 | CTA -25. Lines: ZZ1000 -360 | CTA +25 | ZZ4960 +335. challenge (EUR): P1 ZZ1000 +50, ZZ4000 -50; P2 ZZ1000 +10, ZZ4000 -10. Carried through P2: ZZ1000 72 | CTA -5.50. Lines: ZZ1000 -72 | CTA +5.50 | ZZ4960 +66.50. UNBALANCED is 0 in both (L = 0): no line. Red: 2 accounts x 5 check periods x 2 layers = 20 rows.
+
+<sub>`error (default)` · `tests/assert_budget_exit_derecognises_carried.sql` · konsol#552 konsolidat#335</sub>
 
 ### `budget_exit_treatment_declared`
 
