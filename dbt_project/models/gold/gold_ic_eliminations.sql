@@ -156,9 +156,9 @@ posted as (
 
 {# (account, entity, amount) for each of an entry's two legs #}
 {% set legs = [
-    ('matched',    "''",           'account_a', 'entity_a', 'post_m_a', 'account_b',             'entity_b', 'abs(post_m_a) >= ' ~ materiality_floor()),
-    ('difference', 'posted_cause', 'account_a', 'entity_a', 'post_d_a', 'ic_difference_account', 'entity_b', "ic_difference_account != '' and abs(post_d_a) >= " ~ materiality_floor()),
-    ('difference', 'posted_cause', 'account_b', 'entity_b', 'post_d_b', 'ic_difference_account', 'entity_a', "ic_difference_account != '' and abs(post_d_b) >= " ~ materiality_floor()),
+    ('matched',    "''",           'account_a', 'entity_a', 'post_m_a', 'account_b',             'entity_b', 'abs(post_m_a) >= ' ~ materiality_floor('consolidation_group')),
+    ('difference', 'posted_cause', 'account_a', 'entity_a', 'post_d_a', 'ic_difference_account', 'entity_b', "ic_difference_account != '' and abs(post_d_a) >= " ~ materiality_floor('consolidation_group')),
+    ('difference', 'posted_cause', 'account_b', 'entity_b', 'post_d_b', 'ic_difference_account', 'entity_a', "ic_difference_account != '' and abs(post_d_b) >= " ~ materiality_floor('consolidation_group')),
 ] %}
 entries as (
     {% for kind, cause, acc1, ent1, amount, acc2, ent2, cond in legs %}

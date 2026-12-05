@@ -69,3 +69,9 @@ INSERT INTO epm_raw.budget_entries
 VALUES
   ('ZZ-BE-1', 'ZZ-CY-2026', 'ZZ_PLAN_2026', 'base', 'ZZE1', 2026, 1, 'ZZ4000', 0, 1200, 'USD', 'Period movement', '', ''),
   ('ZZ-BE-2', 'ZZ-CY-2026', 'ZZ_FCST_2026', 'base', 'ZZE1', 2026, 1, 'ZZ4000', 0, 900, 'USD', 'Period movement', '', '');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

@@ -109,4 +109,4 @@ inner join emitted as e
     and l.fiscal_year = e.fiscal_year
     and l.fiscal_period = e.fiscal_period
     and l.account = e.account
-where abs(e.emitted_amount - l.leg_amount) > {{ materiality_floor() }}
+where abs(e.emitted_amount - l.leg_amount) > {{ materiality_floor('l.consolidation_group') }}

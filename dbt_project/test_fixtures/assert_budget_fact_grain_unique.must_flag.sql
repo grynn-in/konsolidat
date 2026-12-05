@@ -17,3 +17,9 @@ VALUES
   ('ZZ_PLAN_2026', 'ZZE1', 2026, 'ZZ4000', 'base', 'USD', -100, 'ZZ_ONE', 'zz');
 INSERT INTO epm_gold.spread_profiles (profile_id, profile_name, fiscal_period, weight) VALUES
   ('ZZ_ONE', 'ZZ one period', 1, 1);
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

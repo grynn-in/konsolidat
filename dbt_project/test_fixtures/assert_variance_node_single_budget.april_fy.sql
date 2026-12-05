@@ -27,17 +27,23 @@ VALUES
 INSERT INTO epm_gold.gold_variance_analysis
   (data_area_id, fiscal_year, fiscal_period, main_account, account_name, account_type_name, is_pnl,
    dim_cost_center, dim_department, actual_amount, budget_amount, variance_abs, variance_pct, variance_favourability,
-   budget_scenario_id)
+   budget_scenario_id, currency)
 VALUES
-  ('ZZE1', 2026, 1, 'ZZ4000', 'revenue', 'Revenue', 1, 'ZZ_EX', '', 100, 90, 10, NULL, 'unfavourable', 'BUDGET'),
-  ('ZZE1', 2026, 2, 'ZZ4000', 'revenue', 'Revenue', 1, 'ZZ_EX', '', 50, 40, 10, NULL, 'unfavourable', 'BUDGET');
+  ('ZZE1', 2026, 1, 'ZZ4000', 'revenue', 'Revenue', 1, 'ZZ_EX', '', 100, 90, 10, NULL, 'unfavourable', 'BUDGET', 'USD'),
+  ('ZZE1', 2026, 2, 'ZZ4000', 'revenue', 'Revenue', 1, 'ZZ_EX', '', 50, 40, 10, NULL, 'unfavourable', 'BUDGET', 'USD');
 INSERT INTO epm_gold.gold_spread_budget
-  (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, dim_cost_center, dim_department, layer, period_amount, annual_amount)
+  (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, dim_cost_center, dim_department, layer, period_amount, annual_amount, currency)
 VALUES
-  ('ZZ_PLAN', 'ZZE1', 2026, 1, 'ZZ4000', 'ZZ_EX', '', 'base', 90, 1200),
-  ('ZZ_PLAN', 'ZZE1', 2026, 2, 'ZZ4000', 'ZZ_EX', '', 'base', 40, 1200);
+  ('ZZ_PLAN', 'ZZE1', 2026, 1, 'ZZ4000', 'ZZ_EX', '', 'base', 90, 1200, 'USD'),
+  ('ZZ_PLAN', 'ZZE1', 2026, 2, 'ZZ4000', 'ZZ_EX', '', 'base', 40, 1200, 'USD');
 INSERT INTO epm_gold.gold_trial_balance
   (data_area_id, fiscal_year, fiscal_period, main_account, account_name, account_type_name, is_balance_sheet, is_pnl, dim_cost_center, period_debit, period_credit, period_net_amount, transaction_count)
 VALUES
   ('ZZE1', 2026, 1, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 'ZZ_EX', 100, 0, 100, 1),
   ('ZZE1', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 'ZZ_EX', 50, 0, 50, 1);
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

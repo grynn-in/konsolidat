@@ -51,6 +51,7 @@ on:
       - 'scripts/build_consolidation_report.py'
       - 'tests/test_report_subsections.py'
       - 'tests/test_gold_domain_coverage.py'
+      - 'tests/test_materiality_literal.py'
   pull_request:
     paths:
       - 'dbt_project/**'
@@ -100,6 +101,7 @@ on:
       - 'scripts/build_consolidation_report.py'
       - 'tests/test_report_subsections.py'
       - 'tests/test_gold_domain_coverage.py'
+      - 'tests/test_materiality_literal.py'
   workflow_dispatch:
 
 permissions:
@@ -308,6 +310,10 @@ jobs:
       # place by account-number prefix instead.
       - name: report sub-sections come from the chart, not the account number
         run: python -m unittest -v tests.test_report_subsections
+      # konsolidat#209 option B: the materiality floor is resolved per group by one macro;
+      # no model or test repeats the 0.005 literal or calls the argument-less form.
+      - name: materiality floor is per group, one definition
+        run: python -m unittest -v tests.test_materiality_literal
 
   full-build:
     name: full build + assertions on a throwaway ClickHouse

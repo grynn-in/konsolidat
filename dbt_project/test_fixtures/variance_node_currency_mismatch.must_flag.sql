@@ -76,3 +76,10 @@ INSERT INTO epm_staging.reporting_hierarchies
 VALUES
   ('ZZH_CC', 'dim_cost_center', 'ZZCCG', 'ZZ cost centre group', '', 1, 1, 'ZZCCG', '', '', 1, 'Published'),
   ('ZZH_CC', 'dim_cost_center', 'ZZCC1', 'ZZ cost centre 1', 'ZZCCG', 0, 2, 'ZZCCG/ZZCC1', '', '', 1, 'Published');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('EUR', 'Euro', 'E', 2),
+  ('USD', 'US Dollar', '$', 2);

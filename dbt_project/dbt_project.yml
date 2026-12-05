@@ -235,6 +235,8 @@ models:
         +tags: ['gold', 'domain:consolidation']
       gold_ic_unmatched:
         +tags: ['gold', 'domain:consolidation']
+      gold_materiality_floor:
+        +tags: ['gold', 'domain:consolidation']
       gold_nci_attribution_journal:
         +tags: ['gold', 'domain:consolidation']
       gold_nci_movement_schedule:

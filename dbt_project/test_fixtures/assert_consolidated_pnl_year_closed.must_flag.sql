@@ -10,15 +10,15 @@
 --     A balance-sheet key (ZZ1000 +30) is open too and is not P&L: it plays no part.
 -- 2 results.
 INSERT INTO epm_gold.gold_consolidated_trial_balance
-  (consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account)
+  (consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account, accounting_currency)
 VALUES
-  ('ZZG1', 'ZZE1', 2025, 1, 'ZZ4000'),
-  ('ZZG1', 'ZZE2', 2025, 1, 'ZZ4000'),
-  ('ZZG1', 'ZZE3', 2025, 1, 'ZZ4000'),
-  ('ZZG1', 'ZZE1', 2026, 1, 'ZZ4000'),
-  ('ZZG2', 'ZZE4', 2025, 1, 'ZZ4000'),
-  ('ZZG3', 'ZZE5', 2024, 1, 'ZZ4000'),
-  ('ZZG3', 'ZZE5', 2025, 1, 'ZZ1000');
+  ('ZZG1', 'ZZE1', 2025, 1, 'ZZ4000', 'USD'),
+  ('ZZG1', 'ZZE2', 2025, 1, 'ZZ4000', 'USD'),
+  ('ZZG1', 'ZZE3', 2025, 1, 'ZZ4000', 'USD'),
+  ('ZZG1', 'ZZE1', 2026, 1, 'ZZ4000', 'USD'),
+  ('ZZG2', 'ZZE4', 2025, 1, 'ZZ4000', 'USD'),
+  ('ZZG3', 'ZZE5', 2024, 1, 'ZZ4000', 'USD'),
+  ('ZZG3', 'ZZE5', 2025, 1, 'ZZ1000', 'USD');
 INSERT INTO epm_silver.silver_tb_movements
   (data_area_id, fiscal_year, fiscal_period, main_account, partner_data_area_id, amount_basis, movement_kind, source_net_amount, movement_amount)
 VALUES
@@ -41,3 +41,9 @@ VALUES
   ('ZZ1000', 'ZZ cash', 'Asset', 'Asset', 0, 1, 0, 'closing', 1, 0, 0),
   ('ZZ3000', 'ZZ retained earnings', 'Equity', 'Equity', 0, 1, 1, 'historical', 1, 1, 1),
   ('ZZ4000', 'ZZ revenue', 'Revenue', 'Revenue', 1, 0, 0, 'average', 1, 0, 0);
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

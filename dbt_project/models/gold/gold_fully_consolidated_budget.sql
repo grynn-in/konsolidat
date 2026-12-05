@@ -583,7 +583,7 @@ exit_reversal_lines as (
         if(source_account_name != '', source_account_name, main_account) as line_account_name,
         -carried_amount as line_amount
     from exit_carried
-    where abs(carried_amount) > {{ materiality_floor() }}
+    where abs(carried_amount) > {{ materiality_floor('consolidation_group') }}
 ),
 
 {# P's declared span: the Regular period of the calendar, as the disposal journal's deal period #}
@@ -668,7 +668,7 @@ exit_pnl_lines as (
     inner join budget_cycle_years as cy
         on cy.cycle_name = p.cycle
     where cy.cycle_year = x.exit_year
-      and abs(p.pnl_amount * x.removed_fraction) > {{ materiality_floor() }}
+      and abs(p.pnl_amount * x.removed_fraction) > {{ materiality_floor('x.consolidation_group') }}
 ),
 
 {# line (199): minus every other line, 105 included. Its own alias, so no WHERE re-expands an aggregate. #}
@@ -709,7 +709,7 @@ exit_lines as (
     from exit_balancing as b
     left join nci_names as nn
         on nn.main_account_id = b.balancing_account
-    where abs(b.balancing_amount) > {{ materiality_floor() }}
+    where abs(b.balancing_amount) > {{ materiality_floor('b.consolidation_group') }}
 ),
 
 ownership_exit as (

@@ -14,7 +14,8 @@
 -- The rule, per consolidation of its own (scenario_id, cycle, layer): for the check period Q = A, the anchor, and
 -- each later declared period of the Cycle's fiscal year, the cumulative amount to Q, summed over EVERY layer of the
 -- FCB (adjustment_type entity, unbalanced, cta, nci_attribution and ownership_exit) for data_area_id E, must be 0
--- (within materiality_floor()) on each of E's carried accounts:
+-- (within the group's materiality floor, materiality_floor(consolidation_group), konsolidat#209 option B) on each of
+-- E's carried accounts:
 --   - every non-equity balance-sheet account of E in gold_consolidated_budget_tb (is_balance_sheet = 1; equity is
 --     the chart's silver_main_accounts.is_equity, as in the actuals test);
 --   - 'CTA' (the cta layer and the nci_attribution CTA leg), 'UNBALANCED' (the budget's own local imbalance, Q4 a)
@@ -261,10 +262,10 @@ unbalanced_layers as (
 
 select 'carried after exit' as check_name, *
 from carried
-where abs(cumulative_amount) > {{ materiality_floor() }}
+where abs(cumulative_amount) > {{ materiality_floor('consolidation_group') }}
 
 union all
 
 select 'exit layer does not balance' as check_name, *
 from unbalanced_layers
-where abs(cumulative_amount) > {{ materiality_floor() }}
+where abs(cumulative_amount) > {{ materiality_floor('consolidation_group') }}

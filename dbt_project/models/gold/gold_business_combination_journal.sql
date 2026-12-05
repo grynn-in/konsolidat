@@ -320,7 +320,11 @@ consideration_lines as (
 {# the header's total_consideration, stated in consideration_currency
    (_staging__sources.yml), translated the same way; a zero header needs no
    rate. Named apart from the header_consideration column: ClickHouse reads a
-   CTE name inside an expression as a scalar subquery. #}
+   CTE name inside an expression as a scalar subquery.
+   The zero test reads the GROUP's floor (konsolidat#209 option B) although the
+   header is stated in consideration_currency: that currency may be exactly the
+   unrated or unknown one assert_deal_rate_resolved reports, and a floor
+   derived from it would refuse the build instead of dropping the deal. #}
 header_consideration_rated as (
     select
         d.deal as deal,
@@ -329,7 +333,7 @@ header_consideration_rated as (
     inner join deal_rates as r
         on r.deal = d.deal
         and r.from_currency = d.consideration_currency
-    where abs(d.header_consideration) > {{ materiality_floor() }}
+    where abs(d.header_consideration) > {{ materiality_floor('d.consolidation_group') }}
 
     union all
 
@@ -337,7 +341,7 @@ header_consideration_rated as (
         deal,
         header_consideration as consideration
     from deals
-    where abs(header_consideration) <= {{ materiality_floor() }}
+    where abs(header_consideration) <= {{ materiality_floor('consolidation_group') }}
 ),
 
 {# line (5) under 'full' (konsol#204): the deal's declared nci_fair_value,
@@ -512,7 +516,7 @@ figures as (
     from figures_raw
     where not (
         bargain_purchase = 'Refuse'
-        and consideration + capitalised_costs + nci - (net_assets + fva) < -{{ materiality_floor() }}
+        and consideration + capitalised_costs + nci - (net_assets + fva) < -{{ materiality_floor('consolidation_group') }}
     )
 ),
 
@@ -557,11 +561,13 @@ opening_raw as (
    period-end: what the balance-sheet accounts alone do not sum to #}
 opening_residual as (
     select
-        deal,
-        -sum(adjustment_amount) as residual_amount
-    from opening_raw
-    group by deal
-    having abs(residual_amount) > {{ materiality_floor() }}
+        o.deal as deal,
+        -sum(o.adjustment_amount) as residual_amount
+    from opening_raw as o
+    inner join figures as f
+        on f.deal = o.deal
+    group by o.deal, f.consolidation_group
+    having abs(residual_amount) > {{ materiality_floor('f.consolidation_group') }}
 ),
 
 opening_lines as (
@@ -582,7 +588,7 @@ opening_lines as (
     from opening_raw as o
     inner join figures as f
         on f.deal = o.deal
-    where abs(o.adjustment_amount) > {{ materiality_floor() }}
+    where abs(o.adjustment_amount) > {{ materiality_floor('f.consolidation_group') }}
 ),
 
 {# The chart's single retained-earnings account (konsolidat#316, macro retained_earnings_account()).
@@ -669,7 +675,7 @@ fixed_raw as (
         [toUInt16(101), toUInt16(102), toUInt16(103), toUInt16(104), toUInt16(105)] as line_no,
         ['fva', 'goodwill', 'investment', 'nci', 'bargain_gain'] as account_role,
         ['Fair value adjustment on acquisition', 'Goodwill on acquisition', 'Investment in subsidiary eliminated', 'Non-controlling interest at acquisition', 'Gain on bargain purchase'] as default_name
-    where abs(line_amount) > {{ materiality_floor() }}
+    where abs(line_amount) > {{ materiality_floor('consolidation_group') }}
 ),
 
 {# line (6): per costs row, the P&L debit (Expense only; under Capitalise the
@@ -720,7 +726,7 @@ cost_raw as (
         [debit_line_no, credit_line_no] as line_no,
         ['costs', 'proceeds'] as account_role,
         [concat('Acquisition costs: ', kind), concat('Acquisition costs settled: ', kind)] as default_name
-    where abs(line_amount) > {{ materiality_floor() }}
+    where abs(line_amount) > {{ materiality_floor('consolidation_group') }}
 ),
 
 fixed_and_cost_raw as (

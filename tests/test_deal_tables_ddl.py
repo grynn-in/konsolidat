@@ -41,7 +41,8 @@ POLICY_COLUMNS = (
     "disposal_gain_loss_account String DEFAULT '', disposal_proceeds_account String DEFAULT '', "
     "goodwill_amortisation_expense_account String DEFAULT '', "
     "acquisition_costs_account String DEFAULT '', partial_period_treatment String DEFAULT '', "
-    "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT ''"
+    "exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '', "
+    "materiality_floor Float64 DEFAULT 0"
 )
 GROUPS_BODY = (
     "(consolidation_group String, data_area_id String, entity_name String, "
@@ -172,16 +173,21 @@ class DealTablesDDL(unittest.TestCase):
             with self.subTest(column=col):
                 self.assertIn(col, documented)
 
-    def test_budget_exit_treatment_is_the_last_column_of_consolidation_groups(self):
-        """konsol#552 D1: exit_gain_loss_account moves to second to last."""
+    def test_materiality_floor_is_the_last_column_of_consolidation_groups(self):
+        """konsolidat#209 option B (Deepak Pai, 27 Nov 2026): the root row's declared floor,
+        a Float64 (0 = blank, half the reporting currency's minor unit applies), last;
+        konsol#552's budget_exit_treatment moves to second to last, konsolidat#335's
+        exit_gain_loss_account to third to last. Same order in konsol's _ADDED_COLUMNS."""
         cols = _columns(GROUPS_BODY)
-        self.assertEqual(cols[-1], "budget_exit_treatment", cols)
-        self.assertEqual(cols[-2], "exit_gain_loss_account", cols)
+        self.assertEqual(cols[-1], "materiality_floor", cols)
+        self.assertEqual(cols[-2], "budget_exit_treatment", cols)
+        self.assertEqual(cols[-3], "exit_gain_loss_account", cols)
+        self.assertIn("materiality_floor Float64 DEFAULT 0", GROUPS_BODY)
         statements = _create_statements(_read(INIT_DB), GROUPS_TABLE)
         self.assertEqual(_columns(statements[0].split(GROUPS_TABLE, 1)[1].strip()), cols)
         block = _source_block(_read(SOURCES), "epm_gold")
         documented = _documented_columns(_table_block(block, "consolidation_groups"))
-        self.assertEqual(documented[-1], "budget_exit_treatment", documented)
+        self.assertEqual(documented[-1], "materiality_floor", documented)
 
     def test_ci_runs_this_test_and_watches_its_inputs(self):
         wf = _read(WORKFLOW)

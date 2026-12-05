@@ -45,8 +45,13 @@ unmeasured as (
         group by parent
     ) as ab
         on ab.parent = bc.name
+    {# konsolidat#209 option B: the group's floor through the relation, INNER JOINed: a deal whose group has
+       no root row or no resolvable currency is named by assert_acquisition_accounts_declared and
+       assert_materiality_floor_resolved, not errored here #}
+    inner join {{ group_materiality_floors() }} as mf
+        on mf.consolidation_group = bc.consolidation_group
     where coalesce(ab.n_rows, 0) = 0
-      and abs(toFloat64(bc.net_assets_acquired)) < {{ materiality_floor() }}
+      and abs(toFloat64(bc.net_assets_acquired)) < mf.effective_floor
 ),
 
 -- the first trial-balance period at or after the acquisition period (tuple order, never a date or month)

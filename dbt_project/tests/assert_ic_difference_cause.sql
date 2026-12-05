@@ -5,7 +5,9 @@
     1. currency: each side's currency is its entity's functional currency
        (silver_entity_currencies), the input the rule reads.
     2. cause: difference_cause follows the rule (see gold_ic_reconciliation):
-       none below materiality_floor(); fx across currencies; booking in one currency when
+       none below the group's materiality floor (materiality_floor(consolidation_group), konsolidat#209
+       option B); fx across currencies; booking in one currency when the local amounts, judged at that
+       currency's half minor unit (currency_materiality_floor), do not net to zero; i.e. booking when
        the local amounts do not net to zero; fx in one currency when they do
        (translation only). The local amounts are recomputed from
        gold_consolidated_trial_balance (ic_expected_pair_values), not taken
@@ -28,9 +30,9 @@ rec as (
     select
         r.*,
         multiIf(
-            abs(r.difference) < {{ materiality_floor() }}, 'none',
+            abs(r.difference) < {{ materiality_floor('r.consolidation_group') }}, 'none',
             r.currency_a != r.currency_b, 'fx',
-            abs(e.expected_local_a + e.expected_local_b) >= {{ materiality_floor() }}, 'booking',
+            abs(e.expected_local_a + e.expected_local_b) >= {{ currency_materiality_floor("if(r.currency_a != '', r.currency_a, r.currency_b)") }}, 'booking',
             'fx'
         ) as expected_cause
     from {{ ref('gold_ic_reconciliation') }} as r

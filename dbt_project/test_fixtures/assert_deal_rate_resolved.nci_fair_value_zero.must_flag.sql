@@ -137,3 +137,10 @@ VALUES
   ('BC-ZZH-ZZT-2026-03-15', 3, 'ZZ2100', -150, 0, 'Payables'),
   ('BC-ZZH-ZZT-2026-03-15', 4, 'ZZ3000', -100, 0, 'Share capital'),
   ('BC-ZZH-ZZT-2026-03-15', 5, 'ZZ3100', -550, 0, 'Retained earnings at acquisition');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2),
+  ('EUR', 'Euro', 'E', 2);

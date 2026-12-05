@@ -92,4 +92,4 @@ inner join leg_bound as b
     and b.account = e.account
     and b.rule_id = e.rule_id
 {# a cent of slack for Float64 summation, not a tolerance on the bound #}
-where e.biggest_slice > b.allowed + {{ materiality_floor() }}
+where e.biggest_slice > b.allowed + {{ materiality_floor('e.consolidation_group') }}

@@ -127,4 +127,4 @@ full outer join node as n
     {% if node_has_currency %}and e.currency = n.node_currency{% endif %}
 where coalesce(e.hierarchy_name, '') = ''
    or coalesce(n.node_hierarchy, '') = ''
-   or abs(toFloat64(e.period_amount) - toFloat64(n.node_amount)) > {{ materiality_floor() }}
+   or abs(toFloat64(e.period_amount) - toFloat64(n.node_amount)) > {{ currency_materiality_floor("if(e.currency != '', e.currency, n.node_currency)") }}

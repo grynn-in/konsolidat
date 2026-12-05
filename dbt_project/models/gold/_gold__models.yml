@@ -1346,6 +1346,33 @@ models:
       - name: unmatched_amount
         description: "In group currency (unmatched_local_amount: the entity's own)"
 
+
+  - name: gold_materiality_floor
+    description: >
+      konsolidat#209, option B (Deepak Pai, 27 Nov 2026): the inspection record of the
+      materiality floor, one row per consolidation group. The floor every comparison
+      reads (materiality_floor(group_expr), macros/materiality.sql) is the root row's
+      declared materiality_floor or, when blank, half the smallest unit of the group's
+      reporting currency (ISO Currency.minor_unit; policy Deepak Pai, 18 Sep 2026). The
+      resolved rows are the same relation the comparisons read; an unresolved group (no
+      root row, no reporting currency, or a currency with no currencies row) is listed
+      with resolved = 0 and the reason, and assert_materiality_floor_resolved refuses
+      the build with it. Replaces the "written into the build's vars and log" clause of
+      the 18 Sep decision: with option B there is no var, this table is the record.
+    columns:
+      - name: consolidation_group
+        tests:
+          - not_null
+          - unique
+      - name: effective_floor
+        description: "What every comparison uses: declared_floor when > 0, else default_floor; 0 when unresolved"
+      - name: floor_source
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['declared', 'currency minor unit', 'unresolved']
+      - name: resolved
+        description: "1 when the group has a floor; 0 when it does not (see problem)"
   - name: gold_consolidation_waterfall
     description: "PRD-22: Consolidation waterfall — step-by-step build-up from entity to final"
     columns:

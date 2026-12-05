@@ -32,3 +32,9 @@ INSERT INTO epm_gold.gold_scenario_trial_balance
 VALUES
   ('ZZ_FC_2026', 'ZZE1', 2026, 1, 'ZZ4000', '', '', '', '', 'USD', -210, 'budget'),
   ('ZZ_PLAN_2026', 'ZZE1', 2026, 1, 'ZZ4000', '', '', '', '', 'USD', -100, 'budget');
+-- konsolidat#209 option B: the materiality floor is half a minor unit of the group's reporting currency (or
+-- the amount's own), read from epm_gold.currencies; a currency with no row refuses the build.
+INSERT INTO epm_gold.currencies
+  (currency_code, currency_name, symbol, minor_unit)
+VALUES
+  ('USD', 'US Dollar', '$', 2);

@@ -13,7 +13,8 @@
 --
 -- The rule, per P&L account (silver_main_accounts.is_pnl = 1) of E: the amount in P, summed over EVERY layer of
 -- gold_fully_consolidated_budget, must equal the entity layer's amount in P (gold_consolidated_budget_tb,
--- group_amount) times keep, within materiality_floor():
+-- group_amount) times keep, within the group's materiality floor (materiality_floor(consolidation_group), konsolidat#209
+-- option B):
 --   'Pro-rate by days'   keep = 1 - f, f = partial_period_removed_fraction('disposal', end_date, P start, P end)
 --                        = the days after end_date / the days of P (the end_date day stays with the group);
 --   'Whole period'       keep = 1 (the disposal journal posts no line 105);
@@ -143,4 +144,4 @@ select 'exit-period P&L does not follow the treatment' as check_name,
     treatment, main_account, sum(expected_amount) as expected_total, sum(actual_amount) as actual_total
 from both_sides
 group by consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle, layer, treatment, main_account
-having abs(actual_total - expected_total) > {{ materiality_floor() }}
+having abs(actual_total - expected_total) > {{ materiality_floor('consolidation_group') }}

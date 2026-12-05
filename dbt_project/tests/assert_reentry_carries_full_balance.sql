@@ -12,7 +12,7 @@
 --     sum over every layer of gold_fully_consolidated_tb for E, periods <= Q
 --   = E's cumulative local balance to Q (gold_trial_balance_by_partner, every partner and dimension)
 --     x the governed Closing rate of Q (rate_period_map(); 1.0 for a same-currency entity)
--- within materiality_floor(). Taken out of the FCTB sum, as assert_exit_derecognises_carried does: the
+-- within the group's materiality floor (materiality_floor(consolidation_group), konsolidat#209 option B). Taken out of the FCTB sum, as assert_exit_derecognises_carried does: the
 -- acquisition journal's investment, proceeds, costs and bargain_gain lines (the parent's investment and the
 -- deal's settlement, not E's balances) and topside (gold_consolidation_adjustments).
 -- Full only: a proportional re-entry carries translated x the share of each period, not one share of the
@@ -154,4 +154,4 @@ compared as (
 select 'carried after re-entry is not 100% at closing' as check_name, *,
     carried_amount - expected_amount as difference
 from compared
-where abs(carried_amount - expected_amount) > {{ materiality_floor() }}
+where abs(carried_amount - expected_amount) > {{ materiality_floor('consolidation_group') }}
