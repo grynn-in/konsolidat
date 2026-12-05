@@ -160,9 +160,9 @@ select
     multiIf(
         c.n_left = 0, 'left_missing',
         c.n_left_in_p = 0, 'left_in_other_period',
-        abs(t.exited_total) > {{ materiality_floor() }}
-            or abs(el.side_legs) > {{ materiality_floor() }}
-            or abs(el.other_legs) > {{ materiality_floor() }}, 'double_reversal',
+        abs(t.exited_total) > {{ materiality_floor('c.consolidation_group') }}
+            or abs(el.side_legs) > {{ materiality_floor('c.consolidation_group') }}
+            or abs(el.other_legs) > {{ materiality_floor('c.consolidation_group') }}, 'double_reversal',
         ''
     ) as reason,
     t.exited_total as exited_total,

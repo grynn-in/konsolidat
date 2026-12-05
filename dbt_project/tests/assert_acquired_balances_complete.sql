@@ -2,7 +2,8 @@
 -- konsolidat#198 (design §2/§3, row J10; PR #203 review 5): a submitted Business Combination whose acquired
 -- balance sheet (epm_staging.business_combination_acquired_balances, konsol's table: entity currency, Dr
 -- positive, Cr negative) does not agree with itself. Two problems, one row per deal and problem:
---   'acquired balance sheet does not sum to zero'          sum(book_amount) over the deal's rows, abs > materiality_floor():
+--   'acquired balance sheet does not sum to zero'          sum(book_amount) over the deal's rows, abs > the entity's materiality floor (half a minor unit of its accounting currency,
+--                                                          konsolidat#209 option B; the balances are in the entity's currency):
 --                                                          a balance sheet balances; one that does not is
 --                                                          missing a line or carries a mistyped amount
 --   'main_account is not a posting account of the chart'   a row whose account is not a Published posting leaf
@@ -19,10 +20,19 @@ with balances as (
         ab.parent as deal,
         toUInt16(ab.idx) as idx,
         ab.main_account as main_account,
-        toFloat64(ab.book_amount) as book_amount
+        toFloat64(ab.book_amount) as book_amount,
+        ec.accounting_currency as entity_currency
     from {{ source('epm_staging', 'business_combination_acquired_balances') }} as ab
     inner join {{ source('epm_staging', 'business_combinations') }} as bc
         on bc.name = ab.parent
+    {# the acquired balances are in the acquired entity's currency (epm_staging.entities); a join miss reads ''
+       (join_use_nulls=0) and the floor macro refuses it rather than judging at 0 #}
+    left join (
+        select data_area_id, any(accounting_currency) as accounting_currency
+        from {{ source('epm_staging', 'entities') }}
+        group by data_area_id
+    ) as ec
+        on ec.data_area_id = bc.acquired_entity
 ),
 
 chart as (
@@ -39,7 +49,7 @@ unbalanced as (
         concat('sum(book_amount) = ', toString(round(sum(book_amount), 2)), ' over ', toString(count()), ' rows') as detail
     from balances
     group by deal
-    having abs(sum(book_amount)) > {{ materiality_floor() }}
+    having abs(sum(book_amount)) > {{ currency_materiality_floor('any(entity_currency)') }}
 ),
 
 unknown_account as (

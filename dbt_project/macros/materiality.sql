@@ -84,15 +84,10 @@
 {# The group's effective floor for the row whose group is `group_expr` (a
    column or expression in scope, e.g. 'consolidation_group' or
    'd.consolidation_group'). Throws when the group has no floor; see the
-   header. TRANSITIONAL: with no argument it is still the old constant, so
-   the call sites can move one commit at a time; the argument becomes
-   required when the last one has moved (tests/test_materiality_literal.py). #}
-{% macro materiality_floor(group_expr=none) -%}
-{%- if group_expr is none -%}
-0.005
-{%- else -%}
+   header. The argument is required: the argument-less form that returned
+   one constant for every group is gone (tests/test_materiality_literal.py). #}
+{% macro materiality_floor(group_expr) -%}
 if(throwIf(not mapContains({{ _materiality_floor_map() }}, {{ group_expr }}), 'konsolidat#209: a consolidation group in this query has no materiality floor (no root row, no reporting currency, or a reporting currency with no ISO minor unit on record); gold_materiality_floor names it'), 0.0, {{ _materiality_floor_map() }}[{{ group_expr }}])
-{%- endif -%}
 {%- endmacro %}
 
 {# Map(currency_code -> half a minor unit). #}

@@ -310,7 +310,7 @@ disposals as (
       and d.deal not in (select deal from unrated_proceeds)
       and (
             coalesce(lc.n_lines, 0) > 0
-            or abs(d.header_proceeds) <= {{ currency_materiality_floor('d.proceeds_currency') }}
+            or abs(d.header_proceeds) <= {{ materiality_floor('d.consolidation_group') }}
             or d.proceeds_currency = d.reporting_currency
             or (d.proceeds_currency, d.reporting_currency, d.rate_year, d.rate_period) in (
                 select from_currency, to_currency, fiscal_year, fiscal_period from closing_rates
@@ -374,7 +374,11 @@ proceeds_lines as (
 {# the header's total_proceeds, stated in proceeds_currency
    (_staging__sources.yml), translated the same way (a zero header posts no
    line). Named apart from the header_proceeds column: ClickHouse reads a
-   CTE name inside an expression as a scalar subquery. #}
+   CTE name inside an expression as a scalar subquery. The zero test reads the
+   GROUP's floor (konsolidat#209 option B) although the header is stated in
+   proceeds_currency: that currency may be exactly the unrated or unknown one
+   assert_deal_rate_resolved reports, and a floor derived from it would refuse
+   the build instead of dropping the deal; `disposals` above does the same. #}
 header_proceeds_rated as (
     select
         d.deal as deal,
@@ -383,7 +387,7 @@ header_proceeds_rated as (
     inner join disposal_rates as r
         on r.deal = d.deal
         and r.from_currency = d.proceeds_currency
-    where abs(d.header_proceeds) > {{ currency_materiality_floor('d.proceeds_currency') }}
+    where abs(d.header_proceeds) > {{ materiality_floor('d.consolidation_group') }}
 ),
 
 {# lines (1), (2), (4): what the entity's acquisition journal(s) booked in

@@ -61,6 +61,9 @@ actual_lines as (
         t.fiscal_period as l_fiscal_period,
         ph.fiscal_quarter as l_fiscal_quarter,
         t.main_account as l_main_account,
+        {# the row's currency joins the grain (konsol#348 S3 B8): the gap is judged at half its minor unit
+           (konsolidat#209 option B) #}
+        t.currency as l_currency,
         {% for d in budget_dims %}
         t.{{ d.name }} as l_{{ d.name }},
         {% endfor %}
@@ -114,6 +117,7 @@ blank_rows_{{ loop.index }} as (
         v.fiscal_year as r_fiscal_year,
         v.{{ period_col }} as r_period,
         v.main_account as r_main_account,
+        v.currency as r_currency,
         {% for d in budget_dims %}
         v.{{ d.name }} as r_{{ d.name }},
         {% endfor %}
@@ -121,7 +125,7 @@ blank_rows_{{ loop.index }} as (
         sum(v.{{ actual_col }}) as r_actual
     from {{ ref(model_name) }} as v
     where v.budget_scenario_id = ''
-    group by r_data_area_id, r_fiscal_year, r_period, r_main_account
+    group by r_data_area_id, r_fiscal_year, r_period, r_main_account, r_currency
         {% for d in budget_dims %}, r_{{ d.name }}{% endfor %}
 ),
 
@@ -151,12 +155,13 @@ uncovered_grain_{{ loop.index }} as (
         g_fiscal_year,
         g_period,
         g_main_account,
+        g_currency,
         {% for d in budget_dims %}
         g_{{ d.name }},
         {% endfor %}
         {% if running %}
         sum(g_amount) over (
-            partition by g_data_area_id, g_fiscal_year, g_main_account
+            partition by g_data_area_id, g_fiscal_year, g_main_account, g_currency
                 {% for d in budget_dims %}, g_{{ d.name }}{% endfor %}
             order by g_period
             rows between unbounded preceding and current row
@@ -170,12 +175,13 @@ uncovered_grain_{{ loop.index }} as (
             l_fiscal_year as g_fiscal_year,
             l_{{ period_col }} as g_period,
             l_main_account as g_main_account,
+            l_currency as g_currency,
             {% for d in budget_dims %}
             l_{{ d.name }} as g_{{ d.name }},
             {% endfor %}
             sum(l_amount) as g_amount
         from uncovered_lines
-        group by g_data_area_id, g_fiscal_year, g_period, g_main_account
+        group by g_data_area_id, g_fiscal_year, g_period, g_main_account, g_currency
             {% for d in budget_dims %}, g_{{ d.name }}{% endfor %}
     )
 ),
@@ -199,11 +205,12 @@ uncovered_missing_{{ loop.index }} as (
        and g.g_fiscal_year = r.r_fiscal_year
        and g.g_period = r.r_period
        and g.g_main_account = r.r_main_account
+       and g.g_currency = r.r_currency
        {% for d in budget_dims %}
        and g.g_{{ d.name }} = r.r_{{ d.name }}
        {% endfor %}
     where r.r_rows = 0
-       or abs(toFloat64(g.g_expected) - toFloat64(r.r_actual)) > {{ materiality_floor() }}
+       or abs(toFloat64(g.g_expected) - toFloat64(r.r_actual)) > {{ currency_materiality_floor('g.g_currency') }}
 ){% if not loop.last %},{% endif %}
 
 {% endfor %}

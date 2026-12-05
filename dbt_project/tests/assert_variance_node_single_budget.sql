@@ -66,6 +66,9 @@ expected as (
         vl.fiscal_year as fiscal_year,
         vl.fiscal_period as fiscal_period,
         vl.main_account as main_account,
+        {# the row's currency joins the grain (konsol#348 S3 B8/B11): the gaps are judged at half its minor
+           unit (konsolidat#209 option B) #}
+        vl.currency as currency,
         sum(vl.actual_amount) as actual_amount,
         sum(vl.budget_amount) as budget_amount
     from variance_dated as vl
@@ -76,7 +79,7 @@ expected as (
       and vl.period_end_date <= l.member_effective_to
     group by
         l.hierarchy_name, l.dimension, vl.budget_scenario_id,
-        vl.data_area_id, vl.fiscal_year, vl.fiscal_period, vl.main_account
+        vl.data_area_id, vl.fiscal_year, vl.fiscal_period, vl.main_account, vl.currency
 ),
 
 node as (
@@ -88,13 +91,14 @@ node as (
         nm.fiscal_year as node_year,
         nm.fiscal_period as node_period,
         nm.main_account as node_account,
+        nm.currency as node_currency,
         sum(nm.actual_amount) as node_actual,
         sum(nm.budget_amount) as node_budget
     from {{ ref('gold_variance_at_hierarchy_node') }} as nm
     where nm.hierarchy_is_group = 0
     group by
         node_hierarchy, node_dimension, {% if node_has_scenario %}node_scenario,{% endif %}
-        node_entity, node_year, node_period, node_account
+        node_entity, node_year, node_period, node_account, node_currency
 )
 
 select
@@ -105,6 +109,7 @@ select
     if(coalesce(e.hierarchy_name, '') != '', e.fiscal_year, n.node_year) as key_year,
     if(coalesce(e.hierarchy_name, '') != '', e.fiscal_period, n.node_period) as key_period,
     if(coalesce(e.hierarchy_name, '') != '', e.main_account, n.node_account) as account,
+    if(coalesce(e.hierarchy_name, '') != '', e.currency, n.node_currency) as row_currency,
     e.actual_amount as analysis_actual_amount,
     n.node_actual as node_actual_amount,
     e.budget_amount as analysis_budget_amount,
@@ -117,12 +122,13 @@ full outer join node as n
     and e.fiscal_year = n.node_year
     and e.fiscal_period = n.node_period
     and e.main_account = n.node_account
+    and e.currency = n.node_currency
     {% if node_has_scenario %}and e.budget_scenario_id = n.node_scenario{% endif %}
 where coalesce(e.hierarchy_name, '') = ''
    or coalesce(n.node_hierarchy, '') = ''
-   or abs(toFloat64(e.actual_amount) - toFloat64(n.node_actual)) > {{ materiality_floor() }}
+   or abs(toFloat64(e.actual_amount) - toFloat64(n.node_actual)) > {{ currency_materiality_floor("if(coalesce(e.hierarchy_name, '') != '', e.currency, n.node_currency)") }}
    {# NULL-safe, spelled out (isNotDistinctFrom in this WHERE was a Database
       Error on the stack's ClickHouse): null against a number differs, two
       nulls agree, two numbers differ beyond the floor #}
    or (e.budget_amount is null) != (n.node_budget is null)
-   or abs(toFloat64(e.budget_amount) - toFloat64(n.node_budget)) > {{ materiality_floor() }}
+   or abs(toFloat64(e.budget_amount) - toFloat64(n.node_budget)) > {{ currency_materiality_floor("if(coalesce(e.hierarchy_name, '') != '', e.currency, n.node_currency)") }}

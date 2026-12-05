@@ -9,7 +9,7 @@
 --   ZZXD, a disposal exit in FY2026 P2 (full Business Disposal dated 2026-02-28): ZZ1000 -360 | CTA +25 |
 --     ZZ4970 +335. ZZ4970 is the group's disposal_gain_loss_account; a bare exit books on exit_gain_loss_account.
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
--- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
+-- missing or an extra line, and a key on both sides whose amounts differ by more than the group's materiality floor is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only groups and entities present in the expected table are judged,
 -- and the expected table applies only where the fixture's entity ZZXD exists, so other fixtures are unaffected.
 {{ config(severity='error') }}
@@ -61,5 +61,5 @@ select
 from tagged
 group by consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account, scenario_id, cycle, layer
 having sum(tag) != 0
-    or abs(sumIf(amount, tag = 1) - sumIf(amount, tag = -1)) > {{ materiality_floor() }}
+    or abs(sumIf(amount, tag = 1) - sumIf(amount, tag = -1)) > {{ materiality_floor('consolidation_group') }}
 order by consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account

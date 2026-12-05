@@ -13,20 +13,24 @@
 --     'Period-end balance', and
 --   * that entity has no 'year_end_close' row for the year, and
 --   * its P&L is still open: some P&L key (silver_main_accounts.is_pnl = 1; account x partner) sums over the year
---     to more than materiality_floor() in absolute value (one shared floor, konsolidat#209). A year the ERP closed nets to 0 and is not named.
+--     to more than the entity's materiality floor in absolute value: half a minor unit of its accounting currency, read
+--     from its consolidated TB rows (konsolidat#209 option B; the movements are local amounts). A year the ERP closed
+--     nets to 0 and is not named.
 -- The entities column lists the open members. Warn severity: the P&L accounts still read the right year to date;
 -- what is wrong is the balance sheet, whose retained earnings lacks that year's result.
 -- Fixture: test_fixtures/assert_consolidated_pnl_year_closed.must_flag.sql
 {{ config(severity='warn') }}
 
 with group_members as (
-    select distinct
+    select
         g.consolidation_group as consolidation_group,
         g.data_area_id as data_area_id,
-        g.fiscal_year as fiscal_year
+        g.fiscal_year as fiscal_year,
+        any(g.accounting_currency) as entity_currency
     from {{ ref('gold_consolidated_trial_balance') }} as g
     inner join {{ journal_close_years() }} as y on y.consolidation_group = g.consolidation_group
     where g.fiscal_year < y.last_year
+    group by g.consolidation_group, g.data_area_id, g.fiscal_year
 ),
 
 entity_basis as (
@@ -39,21 +43,17 @@ entity_basis as (
     group by data_area_id, fiscal_year
 ),
 
-pnl_open as (
-    select data_area_id, fiscal_year, sum(abs(key_total)) as open_pnl
-    from (
-        select
-            data_area_id,
-            fiscal_year,
-            main_account,
-            partner_data_area_id,
-            sum(toFloat64(movement_amount)) as key_total
-        from {{ ref('silver_tb_movements') }}
-        where main_account in (select main_account_id from {{ ref('silver_main_accounts') }} where is_pnl = 1)
-        group by data_area_id, fiscal_year, main_account, partner_data_area_id
-    )
-    where abs(key_total) > {{ materiality_floor() }}
-    group by data_area_id, fiscal_year
+{# every P&L key's total over the year; judged against the entity's floor in open_members #}
+pnl_keys as (
+    select
+        data_area_id,
+        fiscal_year,
+        main_account,
+        partner_data_area_id,
+        sum(toFloat64(movement_amount)) as key_total
+    from {{ ref('silver_tb_movements') }}
+    where main_account in (select main_account_id from {{ ref('silver_main_accounts') }} where is_pnl = 1)
+    group by data_area_id, fiscal_year, main_account, partner_data_area_id
 ),
 
 open_members as (
@@ -61,20 +61,22 @@ open_members as (
         m.consolidation_group as consolidation_group,
         m.fiscal_year as fiscal_year,
         m.data_area_id as data_area_id,
-        b.amount_basis as amount_basis
+        any(b.amount_basis) as amount_basis
     from group_members as m
     inner join entity_basis as b
         on b.data_area_id = m.data_area_id
         and b.fiscal_year = m.fiscal_year
-    inner join pnl_open as p
+    inner join pnl_keys as p
         on p.data_area_id = m.data_area_id
         and p.fiscal_year = m.fiscal_year
     where b.amount_basis != 'Period-end balance'
+      and abs(p.key_total) > {{ currency_materiality_floor('m.entity_currency') }}
       and (m.data_area_id, m.fiscal_year) not in (
           select data_area_id, fiscal_year
           from {{ ref('silver_tb_movements') }}
           where movement_kind = 'year_end_close'
       )
+    group by m.consolidation_group, m.fiscal_year, m.data_area_id
 )
 
 select

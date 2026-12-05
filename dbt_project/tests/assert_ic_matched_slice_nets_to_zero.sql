@@ -27,7 +27,7 @@
 -- Tolerance: the account's total to date may differ from 0 by the floor plus the residuals already
 -- accepted on its sides, floor + sum of |L(t) + side balance| over the sides on the account. Each
 -- side was accepted within the floor, so several sides on one account can add past the floor with
--- nothing wrong (28 Nov 2026, aquila-bike example: 15 false rows of 0.005 to 0.012). This cannot hide
+-- nothing wrong (28 Nov 2026, aquila-bike example: 15 false rows of half a cent to 0.012). This cannot hide
 -- a leg sent whole to the blank slice: that leaves an amount of the leg's size on the slice and the
 -- opposite on the blank slice, each far over a tolerance made of sub-floor residuals (every side
 -- counted is within the floor of its leg, so the tolerance is the floor times at most the number of
@@ -35,7 +35,9 @@
 --
 -- Error severity: a slice keeping an intercompany balance the group eliminated in full is a wrong
 -- consolidated number that the account total does not show.
-{% set floor = materiality_floor() %}
+{# the group's floor (konsolidat#209 option B); floor_t is the same floor read through the alias t #}
+{% set floor = materiality_floor('consolidation_group') %}
+{% set floor_t = materiality_floor('t.consolidation_group') %}
 
 with legs as (
     select consolidation_group, fiscal_year * 100 + fiscal_period as pk,
@@ -152,7 +154,7 @@ excluded as (
     inner join side_to_date as sd
         on sd.consolidation_group = t.consolidation_group and sd.entity = t.entity
         and sd.partner = t.partner and sd.account = t.account and sd.pk = t.pk
-    where t.bal_td * if(sd.side_td >= 0, 1, -1) < -{{ floor }}
+    where t.bal_td * if(sd.side_td >= 0, 1, -1) < -{{ floor_t }}
 ),
 
 {# the residuals accepted on each checked account and period, as a tolerance #}
@@ -210,4 +212,4 @@ from (
 ) as t
 inner join accepted_residual as r
     on r.consolidation_group = t.consolidation_group and r.account = t.account and r.pk = t.pk
-where abs(t.consolidated_ic_to_date) > {{ floor }} + r.tolerance
+where abs(t.consolidated_ic_to_date) > {{ floor_t }} + r.tolerance

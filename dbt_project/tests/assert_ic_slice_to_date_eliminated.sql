@@ -37,7 +37,8 @@
 --
 -- Error severity: a slice left with an elimination it no longer holds is a
 -- wrong consolidated number that every total-based check accepts.
-{% set floor = materiality_floor() %}
+{# the group's floor (konsolidat#209 option B) #}
+{% set floor = materiality_floor('consolidation_group') %}
 
 with leg_sides as (
     select consolidation_group, fiscal_year * 100 + fiscal_period as pk,

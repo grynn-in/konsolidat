@@ -16,7 +16,7 @@ deals as (
     from {{ ref('gold_business_combination_journal') }}
     where account_role = 'goodwill'
     group by deal, consolidation_group, data_area_id
-    having sum(adjustment_amount) > {{ materiality_floor() }}
+    having sum(adjustment_amount) > {{ materiality_floor('consolidation_group') }}
 ),
 
 posted as (

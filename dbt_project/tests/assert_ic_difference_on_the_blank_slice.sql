@@ -112,5 +112,5 @@ from sliced_at as s
 left join allowance as a
     on a.consolidation_group = s.consolidation_group and a.rule_id = s.rule_id and a.account = s.account
     and a.fiscal_year = s.fiscal_year and a.fiscal_period = s.fiscal_period
-where abs(s.sliced_td) > a.matched_allowance + {{ materiality_floor() }}
+where abs(s.sliced_td) > a.matched_allowance + {{ materiality_floor('s.consolidation_group') }}
 {% endif %}

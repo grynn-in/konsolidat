@@ -88,6 +88,7 @@ deals as (
     select
         bc.name as deal,
         'business_combination' as kind,
+        bc.consolidation_group as consolidation_group,
         bc.acquired_entity as entity,
         bc.consideration_currency as header_currency,
         toFloat64(bc.total_consideration) as header_amount,
@@ -113,6 +114,7 @@ deals as (
     select
         bd.name as deal,
         'business_disposal' as kind,
+        bd.consolidation_group as consolidation_group,
         bd.disposed_entity as entity,
         bd.proceeds_currency as header_currency,
         toFloat64(bd.total_proceeds) as header_amount,
@@ -206,7 +208,10 @@ needed as (
         on n.deal = d.deal
         and n.kind = d.kind
     where coalesce(n.n_lines, 0) = 0
-      and abs(d.header_amount) > {{ materiality_floor() }}
+      {# a zero header needs no rate. The header is stated in header_currency, which may be exactly the unrated
+         or unknown currency this test names, so the zero test uses the GROUP's floor (konsolidat#209 option B)
+         rather than a floor derived from that currency #}
+      and abs(d.header_amount) > {{ materiality_floor('d.consolidation_group') }}
 
     union all
 

@@ -28,7 +28,7 @@ with header as (
         name as deal,
         consolidation_group,
         acquired_entity,
-        if(abs(goodwill) > {{ materiality_floor() }}, goodwill, -bargain_purchase_gain) as header_goodwill
+        if(abs(goodwill) > {{ materiality_floor('consolidation_group') }}, goodwill, -bargain_purchase_gain) as header_goodwill
     from {{ source('epm_staging', 'business_combinations') }}
 ),
 
@@ -50,5 +50,5 @@ select
 from header as h
 inner join journal as j
     on j.deal = h.deal
-where abs(j.journal_goodwill - h.header_goodwill) > {{ materiality_floor() }}
+where abs(j.journal_goodwill - h.header_goodwill) > {{ materiality_floor('h.consolidation_group') }}
 order by business_combination

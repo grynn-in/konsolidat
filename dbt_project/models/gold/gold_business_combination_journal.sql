@@ -320,7 +320,11 @@ consideration_lines as (
 {# the header's total_consideration, stated in consideration_currency
    (_staging__sources.yml), translated the same way; a zero header needs no
    rate. Named apart from the header_consideration column: ClickHouse reads a
-   CTE name inside an expression as a scalar subquery. #}
+   CTE name inside an expression as a scalar subquery.
+   The zero test reads the GROUP's floor (konsolidat#209 option B) although the
+   header is stated in consideration_currency: that currency may be exactly the
+   unrated or unknown one assert_deal_rate_resolved reports, and a floor
+   derived from it would refuse the build instead of dropping the deal. #}
 header_consideration_rated as (
     select
         d.deal as deal,
@@ -329,7 +333,7 @@ header_consideration_rated as (
     inner join deal_rates as r
         on r.deal = d.deal
         and r.from_currency = d.consideration_currency
-    where abs(d.header_consideration) > {{ currency_materiality_floor('d.consideration_currency') }}
+    where abs(d.header_consideration) > {{ materiality_floor('d.consolidation_group') }}
 
     union all
 
@@ -337,7 +341,7 @@ header_consideration_rated as (
         deal,
         header_consideration as consideration
     from deals
-    where abs(header_consideration) <= {{ currency_materiality_floor('consideration_currency') }}
+    where abs(header_consideration) <= {{ materiality_floor('consolidation_group') }}
 ),
 
 {# line (5) under 'full' (konsol#204): the deal's declared nci_fair_value,

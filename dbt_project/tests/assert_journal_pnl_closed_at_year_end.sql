@@ -31,11 +31,12 @@
 --
 -- Rows returned (ERROR severity), with main_account ('' when not per account) and the
 -- contributing adjustment_types:
---   open               in a closed year, |sum| > materiality_floor() for (group, year, account)
+--   open               in a closed year, |sum| > the group's materiality floor (materiality_floor(consolidation_group),
+--                      konsolidat#209 option B) for (group, year, account)
 --                      over the closed layers and journal_close, or for (group, year,
 --                      adjustment_type) of an excluded layer other than entity
 --   after_closing      in a closed year, journal-layer P&L posted in a period AFTER the Closing
---                      period (e.g. an Adjustment period P14) with |sum| > materiality_floor() per
+--                      period (e.g. an Adjustment period P14) with |sum| > the group's materiality floor per
 --                      (group, year, account): the close sums to the Closing period, so it stays open
 --   no_closing_period  journal-layer P&L in a year with no declared Closing period while a later
 --                      fiscal year follows it for the group: nothing can close it
@@ -97,7 +98,7 @@ open_closed_layers as (
     where p.fiscal_period <= p.closing_period
       and p.adjustment_type not in ({{ "'" ~ journal_close_excluded_layers() | join("','") ~ "'" }})
     group by p.consolidation_group, p.fiscal_year, p.main_account
-    having abs(sum(p.amount)) > {{ materiality_floor() }}
+    having abs(sum(p.amount)) > {{ materiality_floor('p.consolidation_group') }}
 ),
 
 open_excluded_layers as (
@@ -113,7 +114,7 @@ open_excluded_layers as (
       and p.adjustment_type in ({{ "'" ~ journal_close_excluded_layers() | join("','") ~ "'" }})
       and p.adjustment_type != 'ic_elimination'
     group by p.consolidation_group, p.fiscal_year, p.adjustment_type
-    having abs(sum(p.amount)) > {{ materiality_floor() }}
+    having abs(sum(p.amount)) > {{ materiality_floor('p.consolidation_group') }}
 ),
 
 {# entity-years the #259 close ran for #}
@@ -158,7 +159,7 @@ open_ic_elimination as (
     from ic_closed_pnl as p
     where p.fiscal_period <= p.closing_period
     group by p.consolidation_group, p.fiscal_year
-    having abs(sum(p.amount)) > {{ materiality_floor() }}
+    having abs(sum(p.amount)) > {{ materiality_floor('p.consolidation_group') }}
 ),
 
 after_closing as (
@@ -172,7 +173,7 @@ after_closing as (
     from closed_pnl as p
     where p.fiscal_period > p.closing_period
     group by p.consolidation_group, p.fiscal_year, p.main_account
-    having abs(sum(p.amount)) > {{ materiality_floor() }}
+    having abs(sum(p.amount)) > {{ materiality_floor('p.consolidation_group') }}
 ),
 
 no_closing as (

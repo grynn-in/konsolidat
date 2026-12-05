@@ -2,7 +2,7 @@
 -- gate: expect assert_deal_goodwill_matches_header flag 1
 -- assert_deal_goodwill_matches_header (konsolidat#213 row D4): must FAIL with exactly 1 result.
 -- business_combination_100pct.sql with ONE figure moved: the ZZG deal's header `goodwill` reads 7,220
--- where the journal posts 6,720, a 500 gap far above materiality_floor(). Nothing else about the rows
+-- where the journal posts 6,720, a 500 gap far above the group's materiality floor. Nothing else about the rows
 -- changes; the arithmetic below is business_combination_100pct.sql's, and that fixture is the PASS side
 -- of the same test:
 --   ('BC-ZZG-ZZS-2026-03-15', 'ZZG', 'ZZS', 7220, 6720, -500)

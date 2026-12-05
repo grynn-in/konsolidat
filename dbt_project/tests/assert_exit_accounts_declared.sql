@@ -125,7 +125,7 @@ ctb_carried as (
         and toUInt32(c.fiscal_year) * 1000 + toUInt32(c.fiscal_period)
         <= toUInt32(x.fiscal_year) * 1000 + toUInt32(x.fiscal_period)
     group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, c.main_account
-    having abs(amount) > {{ materiality_floor() }}
+    having abs(amount) > {{ materiality_floor('x.consolidation_group') }}
 ),
 
 ctb_flag as (

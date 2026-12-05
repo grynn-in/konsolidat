@@ -100,4 +100,4 @@ where (
     {% for d in var('dimensions') %}e.{{ d.name }} != ''{{ ' or ' if not loop.last }}{% endfor %}
     {% if var('dimensions') | length == 0 %}1 = 0{% endif %}
   )
-  and e.moved > m.own_move + {{ materiality_floor() }}
+  and e.moved > m.own_move + {{ materiality_floor('e.consolidation_group') }}

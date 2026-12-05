@@ -46,7 +46,7 @@ unmeasured as (
     ) as ab
         on ab.parent = bc.name
     where coalesce(ab.n_rows, 0) = 0
-      and abs(toFloat64(bc.net_assets_acquired)) < {{ materiality_floor() }}
+      and abs(toFloat64(bc.net_assets_acquired)) < {{ materiality_floor('bc.consolidation_group') }}
 ),
 
 -- the first trial-balance period at or after the acquisition period (tuple order, never a date or month)

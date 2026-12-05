@@ -14,7 +14,8 @@
 -- against that, so it is error severity, not warn.
 --
 -- One row per side whose slices do not reconcile, with both figures.
--- Compared with materiality_floor(), not exact equality: both sides are
+-- Compared with the group's materiality floor (the local measure with its entity's currency floor,
+-- konsolidat#209 option B), not exact equality: both sides are
 -- Float64 sums and a slice split changes the summation order.
 with per_side as (
     select
@@ -41,7 +42,8 @@ reconciliation_side as (
         ctb.main_account as account,
         ifNull(toFloat64(sum(ctb.local_amount)), 0) as side_local,
         ifNull(toFloat64(sum(ctb.translated_amount)), 0) as side_translated,
-        ifNull(toFloat64(sum(ctb.group_amount)), 0) as side_group
+        ifNull(toFloat64(sum(ctb.group_amount)), 0) as side_group,
+        any(ctb.accounting_currency) as side_currency
     from {{ ref('gold_consolidated_trial_balance') }} as ctb
     inner join ({{ ic_account_map() }}) as ica
         on ctb.main_account = ica.account
@@ -86,9 +88,13 @@ full outer join per_side as s
     and r.entity = s.entity
     and r.partner = s.partner
     and r.account = s.account
-where abs(r.side_group - s.sliced_group) > {{ materiality_floor() }}
-   or abs(r.side_local - s.sliced_local) > {{ materiality_floor() }}
-   or abs(r.side_translated - s.sliced_translated) > {{ materiality_floor() }}
+{# a side missing from the reconciliation (r.entity = '') is a drift whatever its size; the floors are read from
+   r, the side that exists on every other row (a missing slice side reads 0 and is judged against r's sums) #}
+where (r.entity = '' and (s.sliced_group != 0 or s.sliced_local != 0 or s.sliced_translated != 0))
+   or (r.entity != '' and (
+          abs(r.side_group - s.sliced_group) > {{ materiality_floor('r.consolidation_group') }}
+       or abs(r.side_local - s.sliced_local) > {{ currency_materiality_floor('r.side_currency') }}
+       or abs(r.side_translated - s.sliced_translated) > {{ materiality_floor('r.consolidation_group') }}))
    {# a side on one side of the join only: dropped from the slices, or invented
       by them. Either way the apportionment base is wrong. #}
    or r.entity = ''

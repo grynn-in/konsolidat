@@ -7,7 +7,8 @@
 --
 -- For every exit event (G, E, P) of ownership_exits() (X1), and for every check period Q = A and each later period
 -- gold_fully_consolidated_tb has for G, the cumulative amount to Q, summed over every layer of the fully
--- consolidated TB for data_area_id E, must be 0 (within materiality_floor()) on each of E's carried accounts:
+-- consolidated TB for data_area_id E, must be 0 (within the group's materiality floor, materiality_floor(consolidation_group),
+-- konsolidat#209 option B) on each of E's carried accounts:
 --   - every non-equity balance-sheet account of E's layer 1 (gold_consolidated_trial_balance, is_balance_sheet = 1)
 --     and of the acquisition journal's opening_balance lines; equity is the chart's silver_main_accounts.is_equity,
 --     the classification gold_business_disposal_journal line (0) uses;
@@ -235,10 +236,10 @@ unbalanced_journals as (
 
 select 'carried after exit' as check_name, *
 from carried
-where abs(cumulative_amount) > {{ materiality_floor() }}
+where abs(cumulative_amount) > {{ materiality_floor('consolidation_group') }}
 
 union all
 
 select 'exit journal does not balance' as check_name, *
 from unbalanced_journals
-where abs(cumulative_amount) > {{ materiality_floor() }}
+where abs(cumulative_amount) > {{ materiality_floor('consolidation_group') }}

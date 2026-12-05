@@ -17,19 +17,25 @@
    check and returns no rows: the close runs every singular test on every site, so it must not flag the
    fixture's nodes as missing there. #}
 
+{# konsolidat#209 option B: a hand value and a node amount agree within half a minor unit of the amount's
+   currency: the entity's (silver_entity_currencies) for the trial balance rows, the row's own for the budget
+   and variance rows. A missing node (hit = 0) is reported before the floor is read. #}
 with actual as (
     select
-        hierarchy_member_code as code,
-        toInt32(fiscal_year) as fy,
-        toInt32(fiscal_period) as fp,
-        hierarchy_member_label as label,
-        toFloat64(sum(period_net_amount)) as amount,
-        toUInt8(1) as hit
-    from {{ ref('gold_tb_at_hierarchy_node') }}
-    where hierarchy_name = 'ZZ_DIV'
-      and hierarchy_dimension = 'dim_business_unit'
-      and data_area_id = 'ZZE1'
-      and main_account = 'ZZ1000'
+        n.hierarchy_member_code as code,
+        toInt32(n.fiscal_year) as fy,
+        toInt32(n.fiscal_period) as fp,
+        n.hierarchy_member_label as label,
+        toFloat64(sum(n.period_net_amount)) as amount,
+        toUInt8(1) as hit,
+        any(ec.accounting_currency) as currency
+    from {{ ref('gold_tb_at_hierarchy_node') }} as n
+    left join {{ ref('silver_entity_currencies') }} as ec
+        on ec.data_area_id = n.data_area_id
+    where n.hierarchy_name = 'ZZ_DIV'
+      and n.hierarchy_dimension = 'dim_business_unit'
+      and n.data_area_id = 'ZZE1'
+      and n.main_account = 'ZZ1000'
     group by code, fy, fp, label
 ),
 
@@ -56,7 +62,8 @@ budget_actual as (
         toInt32(fiscal_period) as fp,
         hierarchy_member_label as label,
         toFloat64(sum(period_amount)) as amount,
-        toUInt8(1) as hit
+        toUInt8(1) as hit,
+        any(currency) as currency
     from {{ ref('gold_budget_at_hierarchy_node') }}
     where hierarchy_name = 'ZZ_DIV_CC'
       and hierarchy_dimension = 'dim_cost_center'
@@ -82,7 +89,8 @@ variance_actual as (
         toInt32(fiscal_period) as fp,
         hierarchy_member_label as label,
         toFloat64(sum(coalesce(budget_amount, 0))) as amount,
-        toUInt8(1) as hit
+        toUInt8(1) as hit,
+        any(currency) as currency
     from {{ ref('gold_variance_at_hierarchy_node') }}
     where hierarchy_name = 'ZZ_DIV_CC'
       and hierarchy_dimension = 'dim_cost_center'
@@ -109,7 +117,7 @@ left join actual as a
     and a.fy = e.fy
     and a.fp = e.fp
     and a.label = e.label
-where a.hit = 0 or abs(a.amount - e.amount) > 0.005
+where a.hit = 0 or abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
 
 union all
 
@@ -138,7 +146,7 @@ left join budget_actual as a
     and a.fy = e.fy
     and a.fp = e.fp
     and a.label = e.label
-where a.hit = 0 or abs(a.amount - e.amount) > 0.005
+where a.hit = 0 or abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
 
 union all
 
@@ -167,7 +175,7 @@ left join variance_actual as a
     and a.fy = e.fy
     and a.fp = e.fp
     and a.label = e.label
-where a.hit = 0 or abs(a.amount - e.amount) > 0.005
+where a.hit = 0 or abs(a.amount - e.amount) > {{ currency_materiality_floor('a.currency') }}
 
 union all
 
