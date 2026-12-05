@@ -32,10 +32,10 @@
      (104) nci           the NCI the acquisition journal credited plus gold_nci_attribution_journal's NCI lines
      (199) gain_loss     the root's exit_gain_loss_account (P&L): -(sum of every other line). There are no
                          proceeds: a debit is a loss of net assets + goodwill + FVA - NCI - CTA recycled.
-     (106) post_exit_pnl 'Pro-rate by days' (the root row), an end_date inside P before P's last day, method full or
+     (106) post_exit_pnl 'Pro-rate by days' (the root row), a cut_date inside P before P's last day, method full or
                          proportional: for every P&L account AND dimension slice of E in P (gold_consolidated_trial_balance,
                          is_pnl = 1, group_amount), -(group_amount x f), f = partial_period_removed_fraction('disposal',
-                         end_date, P start, P end), the share of P after the exit date (inclusive days: the exit day
+                         cut_date, P start, P end), the share of P after the exit date (inclusive days: the exit day
                          stays with the group). P's span is the declared Regular period of epm_staging.fiscal_periods.
                          Line (0) removes the balances at the END of P, which include the profit earned after the exit;
                          this line takes that profit out of the operating P&L and line 199 absorbs it, so the loss is
@@ -44,6 +44,10 @@
                          blank. 'Whole period', 'Stub trial balance' (the uploaded period is the stub, used unscaled, as the
                          disposal journal), an undeclared treatment, an exit on P's last day and an equity-method associate
                          post no line 106. assert_exit_journal_pnl_matches_treatment pins it.
+   cut_date is the end of the link whose ending caused the exit (macros/ownership_exits.sql; konsolidat#652 review,
+   finding 1), not end_date: a link end a transfer continues, followed by a method change or a lapse, cuts nothing.
+   Not here (konsol#347, open): gold_nci_attribution_journal still gives the NCI its share of the whole of P's result,
+   including the days line 106 moves to the gain or loss.
    Each line is reversed on the account its source posted to, so the journal undoes exactly what was carried.
    Not reversed (IFRS 10.B98, as disposal line (0)): the equity accounts (pre-acquisition equity was eliminated;
    post-acquisition profit stays in group reserves) and the current year's P&L. Not reversed either: the
@@ -102,6 +106,7 @@ exit_events as (
         toUInt16(x.fiscal_period) as fiscal_period,
         x.method_before as method_before,
         x.end_date as end_date,
+        x.cut_date as cut_date,
         gp.exit_gain_loss_account as exit_gain_loss_account,
         gp.partial_period_treatment as partial_period_treatment,
         concat('EXIT_', x.consolidation_group, '_', x.data_area_id, '_',
@@ -151,7 +156,7 @@ exit_bounds as (
 {# no earlier exit or disposal reads 0, so the lower bound is 0 (all history) #}
 posting_exits as (
     select
-        consolidation_group, data_area_id, fiscal_year, fiscal_period, method_before, end_date,
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, method_before, end_date, cut_date,
         exit_gain_loss_account, partial_period_treatment, journal_id,
         greatest(if(previous_exit_ord = 0, toUInt32(0), previous_exit_ord + 1),
                  if(disposal_ord = 0, toUInt32(0), disposal_ord + 1)) as from_ord
@@ -318,8 +323,10 @@ exit_period_spans as (
     group by span_year, span_period
 ),
 
-{# the exits whose P&L in P is cut: 'Pro-rate by days' and an end_date inside P before its last day. f is the share of
-   P after the exit date (the exit day stays with the group). #}
+{# the exits whose P&L in P is cut: 'Pro-rate by days' and a cut_date inside P before its last day. f is the share of
+   P after the exit date (the exit day stays with the group). cut_date, not end_date (konsolidat#652 review, finding 1):
+   the end of the link whose ending caused the exit; NULL where none did (a transfer continued by a lapse, a method
+   change), and the WHERE below drops it, so such an exit cuts nothing. #}
 exit_prorations as (
     select
         x.consolidation_group as consolidation_group,
@@ -329,17 +336,17 @@ exit_prorations as (
         x.journal_id as journal_id,
         x.end_date as end_date,
         x.exit_gain_loss_account as exit_gain_loss_account,
-        {# end_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps line 106's amount, and so the
+        {# cut_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps line 106's amount, and so the
            amount column of this model, a plain Float64 #}
-        {{ partial_period_removed_fraction('disposal', 'assumeNotNull(x.end_date)', 'sp.span_start', 'sp.span_end') }} as removed_fraction
+        {{ partial_period_removed_fraction('disposal', 'assumeNotNull(x.cut_date)', 'sp.span_start', 'sp.span_end') }} as removed_fraction
     from posting_exits as x
     inner join exit_period_spans as sp
         on sp.span_year = x.fiscal_year
         and sp.span_period = x.fiscal_period
     where x.partial_period_treatment = 'Pro-rate by days'
       and x.method_before in ('full', 'proportional')
-      and x.end_date >= sp.span_start
-      and x.end_date < sp.span_end
+      and x.cut_date >= sp.span_start
+      and x.cut_date < sp.span_end
 ),
 
 {# line (106): -(group_amount x f) per P&L account and dimension slice of E in P

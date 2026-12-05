@@ -162,6 +162,8 @@ models:
       - name: method_before
       - name: share_before
       - name: end_date
+      - name: cut_date
+        description: "The end of the link whose ending caused the exit, the date line 105 cuts on; NULL where no link end caused it (konsolidat#652 review, finding 1)."
       - name: exit_kind
         description: "'bare' or 'disposal'."
 

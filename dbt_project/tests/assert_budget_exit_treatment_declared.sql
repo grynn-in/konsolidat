@@ -10,7 +10,9 @@
      1. budget_exit_treatment is not exactly 'Follow ownership': blank, 'As approved, scope line' (not built), a typo.
      2. It is 'Follow ownership' but the account the exit needs is blank: exit_gain_loss_account for a 'bare' exit,
         disposal_gain_loss_account for a 'disposal' exit.
-     3. (Q3) The exit is mid-period (end_date is not the last day of the exit period, declared_periods()) and the root's
+     3. (Q3) The exit is mid-period (cut_date, the end of the link whose ending caused the exit, is not the last day of
+        the exit period, declared_periods(); konsolidat#652 review, finding 1: an exit no link end caused is never
+        mid-period) and the root's
         partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance.
    A root row that is missing reads as blank (join_use_nulls=0 fills the default), so it is flagged by rule 1.
 
@@ -42,7 +44,7 @@ exits as (
         x.data_area_id as data_area_id,
         x.fiscal_year as fiscal_year,
         x.fiscal_period as fiscal_period,
-        x.end_date as end_date,
+        x.cut_date as cut_date,
         x.exit_kind as exit_kind,
         dp.end_date as period_end_date
     from {{ ref('gold_budget_ownership_exits') }} as x
@@ -58,7 +60,6 @@ judged as (
         e.data_area_id as data_area_id,
         e.fiscal_year as fiscal_year,
         e.fiscal_period as fiscal_period,
-        e.end_date as end_date,
         e.exit_kind as exit_kind,
         r.budget_exit_treatment as declared_value,
         multiIf(
@@ -68,7 +69,7 @@ judged as (
                 'Follow ownership needs exit_gain_loss_account on the root for a bare exit, and it is blank',
             e.exit_kind = 'disposal' and r.disposal_gain_loss_account = '',
                 'Follow ownership needs disposal_gain_loss_account on the root for a disposal exit, and it is blank',
-            isNotNull(e.end_date) and e.end_date != e.period_end_date
+            isNotNull(e.cut_date) and e.cut_date != e.period_end_date
                 and r.partial_period_treatment not in ('Whole period', 'Pro-rate by days', 'Stub trial balance'),
                 'mid-period exit; partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance',
             ''
