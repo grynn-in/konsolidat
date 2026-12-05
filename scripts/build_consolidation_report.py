@@ -1551,7 +1551,7 @@ def main():
 
         ws = wb.create_sheet("BS Entity (EPM)")
         build_entity_sheet_epm(ws, cfg, cfg.bs_sections, THEME_BS,
-                               measure="cumulative_balance", periods=epm_bs_periods,
+                               measure="ytd_net_amount", periods=epm_bs_periods,
                                sign_flip=True, is_bs=True)
 
     # Optional Delta sheets
