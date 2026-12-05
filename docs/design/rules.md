@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **242** |
-| carrying their reasoning | 217 |
-| citing the issue that caused them | 216 |
+| assertions | **243** |
+| carrying their reasoning | 218 |
+| citing the issue that caused them | 217 |
 | severity `warn` (reports, does not stop a build) | 31 |
-| severity `error` (stops the build, and its children) | 211 |
+| severity `error` (stops the build, and its children) | 212 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 10
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 46
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 47
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 27
@@ -1189,6 +1189,14 @@ build questions Q2 b and Q4 a taken under the standing rule, 5 Dec 2026): under 
 build questions taken under the standing rule, 5 Dec 2026). assert_budget_exit_derecognises_carried proves the carried balances of an exited entity net to zero; it does not prove WHICH lines the 'ownership_exit' layer of gold_fully_consolidated_budget posts. This test pins each line to a hand value, by (group, entity, year, period, account, scenario, cycle, layer, amount). Severity ERROR: a wrong exit line is a wrong consolidated budget. Fixture: test_fixtures/assert_budget_exit_layer_hand_table.sql (must pass), .must_flag.sql (flags 2). ZZXE, a bare exit in FY2026 P3: ZZ1000 -1,750 | ZZ2000 +125 | UNBALANCED -120 | CTA +124.60 | ZZ3500 +523.50 | ZZ4960 +1,096.90 (hand values: header of assert_budget_exit_derecognises_carried). ZZXD, a disposal exit in FY2026 P2 (full Business Disposal dated 2026-02-28): ZZ1000 -360 | CTA +25 | ZZ4970 +335. ZZ4970 is the group's disposal_gain_loss_account; a bare exit books on exit_gain_loss_account. Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a wrong amount. No EXCEPT (konsolidat#361). Only groups and entities present in the expected table are judged, and the expected table applies only where the fixture's entity ZZXD exists, so other fixtures are unaffected.
 
 <sub>`error` · `tests/assert_budget_exit_layer_hand_table.sql` · konsol#552 konsolidat#361</sub>
+
+### `budget_exit_pnl_matches_treatment`
+
+**konsol#552 step 1, D8 (decided 18 Nov 2026 by Deepak Pai, option C;**
+
+build question Q3 a taken under the standing rule, 5 Dec 2026, which Deepak may override): under 'Follow ownership' the exit period's P&L of an exiting entity follows the group root's partial_period_treatment, the same as line 105 of the actuals disposal journal (gold_business_disposal_journal, post_disposal_pnl_lines). Severity ERROR (the dbt default): a P&L that keeps the days after the entity left the group is a wrong consolidated figure. Scope. Every exit event (G, E, P) of gold_budget_ownership_exits whose method before is 'full' or 'proportional', in a group whose root row (data_area_id = '') declares budget_exit_treatment exactly 'Follow ownership', with an end_date that falls inside P before P's last day (a mid-period exit; an exit on a period's last day removes no days). P's span is the declared Regular period (epm_staging.fiscal_periods). Each (scenario, cycle, layer) the budget holds E in at P whose Cycle's fiscal year is P's year is its own consolidation. The rule, per P&L account (silver_main_accounts.is_pnl = 1) of E: the amount in P, summed over EVERY layer of gold_fully_consolidated_budget, must equal the entity layer's amount in P (gold_consolidated_budget_tb, group_amount) times keep, within materiality_floor(): 'Pro-rate by days'   keep = 1 - f, f = partial_period_removed_fraction('disposal', end_date, P start, P end) = the days after end_date / the days of P (the end_date day stays with the group); 'Whole period'       keep = 1 (the disposal journal posts no line 105); 'Stub trial balance' keep = 1: there is no budget stub, so a stub is the whole period, BY DECISION (Q3 a). The disposal journal also posts no line 105 for it (the uploaded period is the stub, unscaled). An undeclared treatment on a mid-period exit is an ERROR of assert_budget_exit_treatment_declared (Q3 a), not here. The root's exit_gain_loss_account and disposal_gain_loss_account are excluded from both sides: they carry the balancing figure, not the entity's P&L. Dimension slices are summed per account. Fixtures: the same entity in three groups of treatment. Group ZZXG (USD); root: nci_account ZZ3500, exit_gain_loss_account ZZ4960, disposal_gain_loss_account ZZ4970, budget_exit_treatment 'Follow ownership'. Entity (EUR), full 100% from 2020-01-01, end_date 2026-02-14: P = FY2026 P2 (1-28 Feb, 28 days). Days after end_date: dateDiff('day', 14 Feb, 28 Feb) = 14, so f = 14 / 28 = 0.5. Cycle ZZ-CY-X1, layer base. Rate Set ZZBUD, EUR->USD Closing / Average: P1 1.10 / 1.10, P2 1.20 / 1.15. Budget (EUR): P1 ZZ1000 +500, ZZ4000 -400 (L = +100); P2 ZZ1000 +100, ZZ2000 -50, ZZ4000 -100, ZZ5000 +50. The entity layer's P&L in P2 (USD, average 1.15): ZZ4000 -115.00 | ZZ5000 +57.50. .pro_rate     ZZXP, root 'Pro-rate by days':  expected ZZ4000 -57.50 | ZZ5000 +28.75 (keep 0.5). .whole_period ZZXW, root 'Whole period':       expected ZZ4000 -115.00 | ZZ5000 +57.50. .stub         ZZXS, root 'Stub trial balance': expected ZZ4000 -115.00 | ZZ5000 +57.50 (whole period, by decision). Red before D9 (the model posts no line 105): .pro_rate flags 2 rows (ZZ4000 and ZZ5000, each 57.50 / 28.75 too much); .whole_period and .stub pass already and must keep passing. Lines D9 must post for .pro_rate (ownership_exit layer, P2, USD, dimensions blank), the budget twin of line 105: line 105  ZZ4000 +57.50 (= -(-115.00 x 0.5)) | ZZ5000 -28.75 (= -(57.50 x 0.5)), one per account and slice; line 199  ZZ4960 +468.75: the balancing line is minus the sum of the others. Line 0 ZZ1000 -720 | ZZ2000 +60 | UNBALANCED +110 | CTA +52.50 sums -497.50 and the 105 lines +28.75, so 199 = +468.75 (not the +497.50 of a whole-period exit).
+
+<sub>`error (default)` · `tests/assert_budget_exit_pnl_matches_treatment.sql` · konsol#552</sub>
 
 ### `budget_exit_treatment_declared`
 

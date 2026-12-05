@@ -65,15 +65,17 @@
                         'proportional', and each (scenario, cycle, layer) whose Cycle's fiscal year is P's year,
                         a journal in P that reverses the cumulative amount through P of E's non-equity balance
                         sheet (line 0), 'UNBALANCED' (Q4 a), 'CTA' (the cta layer plus the nci_attribution CTA
-                        leg, line 103) and the root's nci_account (line 104), balanced on line 199: the root's
+                        leg, line 103) and the root's nci_account (line 104), takes the P&L after the exit date
+                        out of P by the root's partial_period_treatment (line 105, Q3 a, as line 105 of
+                        gold_business_disposal_journal), and is balanced on line 199: the root's
                         exit_gain_loss_account for a 'bare' exit, its disposal_gain_loss_account for a
                         'disposal' exit (Q2 b: the budget has no disposal journal, so a full Business Disposal's
                         link end derecognises here, against the account the actuals book it to). A blank
                         balancing account posts nothing for that event. journal_id is
                         'EXIT_{group}_{entity}_{FY}_P{period}_{scenario}_{cycle}_{layer}'. Dimensions blank
-                        (deal-journal rule). Q2 and Q4 were taken under the standing rule, 5 Dec 2026 (konsol#552
-                        comment). NOT YET: the exit period's P&L stays whole; line 105, the partial-period P&L
-                        by partial_period_treatment (Q3 a), is a later task (D9).
+                        (deal-journal rule), except line 105, which keeps the slice it is taken from (as the
+                        disposal journal's line 105, konsolidat#245 Q2 A). Q2, Q3 and Q4 were taken under the
+                        standing rule, 5 Dec 2026 (konsol#552 comment).
 
    G + (-L x C x s) + (-(G - L x C x s)) = 0, and the attribution and exit journals each net to 0, so
    within one (group, scenario, cycle, layer, entity, period) the layers sum to 0 by construction
@@ -414,7 +416,16 @@ nci_attribution as (
      (-)   'UNBALANCED', the 'unbalanced' layer (Q4 a: everything carried for E is derecognised)
      (103) 'CTA', the 'cta' layer plus the nci_attribution CTA leg
      (104) the root's nci_account, the nci_attribution NCI line (its retained-earnings leg stays, IFRS 10.B98)
-     (199) the balance: exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal'
+     (105) Q3 a: the exit period's P&L after the exit date, by the root's partial_period_treatment, as line 105
+           of gold_business_disposal_journal (post_disposal_pnl_lines). Under 'Pro-rate by days' with the
+           end_date before P's last day: for every P&L account AND dimension slice of E in P (the entity layer),
+           -(group_amount x f), f = partial_period_removed_fraction('disposal', end_date, P start, P end), so the
+           exit day stays with the group. 'Whole period', 'Stub trial balance' (the budget has no stub, so a stub
+           is the whole period, by decision), an undeclared treatment and an exit on P's last day post no line
+           105, as there. An undeclared treatment on a mid-period exit is refused by assert_budget_exit_treatment_declared
+           (ERROR), so the build stops before a budget reads without line 105. Materiality floor per slice, as there.
+           P's span is the declared Regular period of epm_staging.fiscal_periods.
+     (199) the balance, minus the sum of every line above (105 included): exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal'
            exit (Q2 b, as the actuals book a full Business Disposal). Blank account: nothing is posted for the
            event, and a separate ERROR test names it.
    Lower bound, as the actuals: after an earlier in-scope exit of (G, E) the next one reverses only from the
@@ -424,7 +435,8 @@ budget_exit_policy as (
         consolidation_group,
         any(budget_exit_treatment) as exit_treatment,
         any(exit_gain_loss_account) as exit_account,
-        any(disposal_gain_loss_account) as disposal_account
+        any(disposal_gain_loss_account) as disposal_account,
+        any(partial_period_treatment) as period_treatment
     from {{ source('epm_gold', 'consolidation_groups') }}
     where data_area_id = ''
     group by consolidation_group
@@ -438,7 +450,9 @@ budget_exit_events as (
         x.fiscal_period as fiscal_period,
         toUInt16(x.fiscal_year) as exit_year,
         toUInt16(x.fiscal_period) as exit_period,
-        if(x.exit_kind = 'disposal', bp.disposal_account, bp.exit_account) as balancing_account
+        if(x.exit_kind = 'disposal', bp.disposal_account, bp.exit_account) as balancing_account,
+        x.end_date as exit_date,
+        bp.period_treatment as period_treatment
     from {{ ref('gold_budget_ownership_exits') }} as x
     inner join budget_exit_policy as bp
         on bp.consolidation_group = x.consolidation_group
@@ -462,6 +476,7 @@ budget_exit_bounds as (
 budget_posting_exits as (
     select
         consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
+        exit_date, period_treatment,
         if(previous_exit_ord = 0, toUInt32(0), previous_exit_ord + 1) as from_ord
     from budget_exit_bounds
     where balancing_account != ''
@@ -571,14 +586,104 @@ exit_reversal_lines as (
     where abs(carried_amount) > {{ materiality_floor() }}
 ),
 
-{# line (199). Its own alias, so no WHERE re-expands an aggregate. #}
+{# P's declared span: the Regular period of the calendar, as the disposal journal's deal period #}
+exit_period_spans as (
+    select
+        toUInt16(fiscal_year) as span_year,
+        toUInt16(fiscal_period) as span_period,
+        min(start_date) as span_start,
+        max(end_date) as span_end
+    from {{ source('epm_staging', 'fiscal_periods') }}
+    where period_type = 'Regular'
+    group by span_year, span_period
+),
+
+{# the exits whose P&L in P is cut (Q3 a): 'Pro-rate by days' and an end_date inside P before its last day.
+   f is the share of P after the exit date (the exit day stays with the group). #}
+exit_prorations as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        x.exit_year as exit_year,
+        x.exit_period as exit_period,
+        x.balancing_account as balancing_account,
+        {{ partial_period_removed_fraction('disposal', 'x.exit_date', 'sp.span_start', 'sp.span_end') }} as removed_fraction
+    from budget_posting_exits as x
+    inner join exit_period_spans as sp
+        on sp.span_year = x.exit_year
+        and sp.span_period = x.exit_period
+    where x.period_treatment = 'Pro-rate by days'
+      and x.exit_date >= sp.span_start
+      and x.exit_date < sp.span_end
+),
+
+{# line (105): -(group_amount x f) per P&L account and dimension slice of E in P, per consolidation whose
+   Cycle's fiscal year is P's year (gold_business_disposal_journal.post_disposal_pnl_lines). #}
+exit_pnl_lines as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        x.exit_year as exit_year,
+        x.exit_period as exit_period,
+        x.balancing_account as balancing_account,
+        p.scenario_id as scenario_id,
+        p.cycle as cycle,
+        p.layer as layer,
+        p.pnl_currency as group_currency,
+        p.main_account as main_account,
+        p.pnl_account_name as line_account_name,
+        {{ dim_select(prefix='p.', dims=get_budget_dimensions(), trailing=true) }}
+        -(p.pnl_amount * x.removed_fraction) as line_amount
+    from exit_prorations as x
+    inner join (
+        select
+            consolidation_group,
+            data_area_id,
+            toUInt16(fiscal_year) as pnl_year,
+            toUInt16(fiscal_period) as pnl_period,
+            scenario_id,
+            cycle,
+            layer,
+            main_account,
+            {{ dim_select(dims=get_budget_dimensions(), trailing=true) }}
+            any(reporting_currency) as pnl_currency,
+            any(account_name) as pnl_account_name,
+            sum(toFloat64(group_amount)) as pnl_amount
+        from {{ ref('gold_consolidated_budget_tb') }}
+        where is_pnl = 1
+        group by consolidation_group, data_area_id, pnl_year, pnl_period, scenario_id, cycle, layer, main_account
+                 {{ dim_group_by(dims=get_budget_dimensions(), leading=true) }}
+    ) as p
+        on p.consolidation_group = x.consolidation_group
+        and p.data_area_id = x.data_area_id
+        and p.pnl_year = x.exit_year
+        and p.pnl_period = x.exit_period
+    inner join budget_cycle_years as cy
+        on cy.cycle_name = p.cycle
+    where cy.cycle_year = x.exit_year
+      and abs(p.pnl_amount * x.removed_fraction) > {{ materiality_floor() }}
+),
+
+{# line (199): minus every other line, 105 included. Its own alias, so no WHERE re-expands an aggregate. #}
 exit_balancing as (
     select
         consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
         scenario_id, cycle, layer,
         any(group_currency) as balancing_currency,
         -sum(line_amount) as balancing_amount
-    from exit_reversal_lines
+    from (
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+               balancing_account, scenario_id, cycle, layer, group_currency, line_amount
+        from exit_reversal_lines
+        union all
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+               balancing_account, scenario_id, cycle, layer, group_currency, line_amount
+        from exit_pnl_lines
+    )
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
              balancing_account, scenario_id, cycle, layer
 ),
@@ -622,6 +727,27 @@ ownership_exit as (
         concat('EXIT_', consolidation_group, '_', data_area_id, '_', toString(exit_year), '_P',
                toString(exit_period), '_', scenario_id, '_', cycle, '_', layer) as journal_id
     from exit_lines
+
+    union all
+
+    {# line (105) keeps its slice #}
+    select
+        consolidation_group,
+        data_area_id,
+        fiscal_year,
+        fiscal_period,
+        main_account,
+        line_account_name as account_name,
+        {{ dim_select(dims=get_budget_dimensions(), trailing=true) }}
+        scenario_id,
+        cycle,
+        layer,
+        group_currency as reporting_currency,
+        line_amount as amount,
+        'ownership_exit' as adjustment_type,
+        concat('EXIT_', consolidation_group, '_', data_area_id, '_', toString(exit_year), '_P',
+               toString(exit_period), '_', scenario_id, '_', cycle, '_', layer) as journal_id
+    from exit_pnl_lines
 ),
 
 {# Union of the five layers; 'ic_elimination', the deal journals other than the ownership exit, 'topside' and
