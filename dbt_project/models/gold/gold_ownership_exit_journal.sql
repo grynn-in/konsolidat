@@ -17,8 +17,9 @@
    as gold_business_disposal_journal line (0) does for the disposal period (decision #171 Q2 C, 10 Nov 2026: the
    deal period stays inside the window and its journal derecognises through it), read from the layers that posted
    it, and is balanced by construction. The group's balance sheet at the end of P no longer holds E (IFRS 10.25).
-   P's P&L stays whole: the #171 2c partial-period treatment (line 105 of the disposal journal) is read for
-   Business Combination and Disposal documents, and a bare exit is neither (follow-up). The lines:
+   P's P&L follows the group root's partial_period_treatment (konsolidat#652; decided by Deepak Pai 10 Nov 2026,
+   #171 Q1 A, Q2 C, IFRS 10.B88), as line 105 of the disposal journal does (line 106 here, because 105 is the
+   equity-method investment below). The lines:
      (0)   derecognised  every non-equity balance-sheet account of E: layer 1 (gold_consolidated_trial_balance,
                          group_amount, 100% for full) and the acquisition journal's opening_balance lines.
                          Equity is the chart's silver_main_accounts.is_equity, the classification
@@ -31,6 +32,22 @@
      (104) nci           the NCI the acquisition journal credited plus gold_nci_attribution_journal's NCI lines
      (199) gain_loss     the root's exit_gain_loss_account (P&L): -(sum of every other line). There are no
                          proceeds: a debit is a loss of net assets + goodwill + FVA - NCI - CTA recycled.
+     (106) post_exit_pnl 'Pro-rate by days' (the root row), a cut_date inside P before P's last day, method full or
+                         proportional: for every P&L account AND dimension slice of E in P (gold_consolidated_trial_balance,
+                         is_pnl = 1, group_amount), -(group_amount x f), f = partial_period_removed_fraction('disposal',
+                         cut_date, P start, P end), the share of P after the exit date (inclusive days: the exit day
+                         stays with the group). P's span is the declared Regular period of epm_staging.fiscal_periods.
+                         Line (0) removes the balances at the END of P, which include the profit earned after the exit;
+                         this line takes that profit out of the operating P&L and line 199 absorbs it, so the loss is
+                         measured on the net assets at the exit date. The materiality floor applies per slice. The only
+                         line that carries dimensions (konsolidat#245 Q2 A, as disposal line 105); every other line is
+                         blank. 'Whole period', 'Stub trial balance' (the uploaded period is the stub, used unscaled, as the
+                         disposal journal), an undeclared treatment, an exit on P's last day and an equity-method associate
+                         post no line 106. assert_exit_journal_pnl_matches_treatment pins it.
+   cut_date is the end of the link whose ending caused the exit (macros/ownership_exits.sql; konsolidat#652 review,
+   finding 1), not end_date: a link end a transfer continues, followed by a method change or a lapse, cuts nothing.
+   Not here (konsol#347, open): gold_nci_attribution_journal still gives the NCI its share of the whole of P's result,
+   including the days line 106 moves to the gain or loss.
    Each line is reversed on the account its source posted to, so the journal undoes exactly what was carried.
    Not reversed (IFRS 10.B98, as disposal line (0)): the equity accounts (pre-acquisition equity was eliminated;
    post-acquisition profit stays in group reserves) and the current year's P&L. Not reversed either: the
@@ -55,12 +72,14 @@
 
    gold_goodwill_amortisation_journal stops before P (X3c), as it stops before a disposal period.
 
-   line_no: 0 derecognised, 101 goodwill, 102 fva, 103 cta, 104 nci, 105 equity_investment, 199 gain_loss. #}
+   line_no: 0 derecognised, 101 goodwill, 102 fva, 103 cta, 104 nci, 105 equity_investment, 106 post_exit_pnl,
+   199 gain_loss. #}
 
 with group_policy as (
     select
         consolidation_group,
-        any(exit_gain_loss_account) as exit_gain_loss_account
+        any(exit_gain_loss_account) as exit_gain_loss_account,
+        any(partial_period_treatment) as partial_period_treatment
     from {{ source('epm_gold', 'consolidation_groups') }}
     where data_area_id = ''
     group by consolidation_group
@@ -87,7 +106,9 @@ exit_events as (
         toUInt16(x.fiscal_period) as fiscal_period,
         x.method_before as method_before,
         x.end_date as end_date,
+        x.cut_date as cut_date,
         gp.exit_gain_loss_account as exit_gain_loss_account,
+        gp.partial_period_treatment as partial_period_treatment,
         concat('EXIT_', x.consolidation_group, '_', x.data_area_id, '_',
                toString(x.fiscal_year), '_', toString(x.fiscal_period)) as journal_id
     from {{ ref('gold_ownership_exits') }} as x
@@ -135,8 +156,8 @@ exit_bounds as (
 {# no earlier exit or disposal reads 0, so the lower bound is 0 (all history) #}
 posting_exits as (
     select
-        consolidation_group, data_area_id, fiscal_year, fiscal_period, method_before, end_date,
-        exit_gain_loss_account, journal_id,
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, method_before, end_date, cut_date,
+        exit_gain_loss_account, partial_period_treatment, journal_id,
         greatest(if(previous_exit_ord = 0, toUInt32(0), previous_exit_ord + 1),
                  if(disposal_ord = 0, toUInt32(0), disposal_ord + 1)) as from_ord
     from exit_bounds
@@ -290,7 +311,84 @@ reversal_lines as (
     where abs(carried_amount) > {{ materiality_floor() }}
 ),
 
-{# line (199): the counterpart of every other line. Its own alias, so no WHERE re-expands an aggregate. #}
+{# P's declared span: the Regular period of the calendar, as the disposal journal's deal period #}
+exit_period_spans as (
+    select
+        toUInt16(fiscal_year) as span_year,
+        toUInt16(fiscal_period) as span_period,
+        min(start_date) as span_start,
+        max(end_date) as span_end
+    from {{ source('epm_staging', 'fiscal_periods') }}
+    where period_type = 'Regular'
+    group by span_year, span_period
+),
+
+{# the exits whose P&L in P is cut: 'Pro-rate by days' and a cut_date inside P before its last day. f is the share of
+   P after the exit date (the exit day stays with the group). cut_date, not end_date (konsolidat#652 review, finding 1):
+   the end of the link whose ending caused the exit; NULL where none did (a transfer continued by a lapse, a method
+   change), and the WHERE below drops it, so such an exit cuts nothing. #}
+exit_prorations as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        x.journal_id as journal_id,
+        x.end_date as end_date,
+        x.exit_gain_loss_account as exit_gain_loss_account,
+        {# cut_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps line 106's amount, and so the
+           amount column of this model, a plain Float64 #}
+        {{ partial_period_removed_fraction('disposal', 'assumeNotNull(x.cut_date)', 'sp.span_start', 'sp.span_end') }} as removed_fraction
+    from posting_exits as x
+    inner join exit_period_spans as sp
+        on sp.span_year = x.fiscal_year
+        and sp.span_period = x.fiscal_period
+    where x.partial_period_treatment = 'Pro-rate by days'
+      and x.method_before in ('full', 'proportional')
+      and x.cut_date >= sp.span_start
+      and x.cut_date < sp.span_end
+),
+
+{# line (106): -(group_amount x f) per P&L account and dimension slice of E in P
+   (gold_business_disposal_journal.post_disposal_pnl_lines). #}
+pnl_lines as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        x.journal_id as journal_id,
+        x.end_date as end_date,
+        x.exit_gain_loss_account as exit_gain_loss_account,
+        p.main_account as main_account,
+        p.account_name as source_account_name,
+        -(p.group_amount * x.removed_fraction) as adjustment_amount,
+        toUInt16(106) as line_no,
+        'post_exit_pnl' as account_role{{ dim_select(prefix='p.', leading=true) }}
+    from exit_prorations as x
+    inner join (
+        select
+            consolidation_group,
+            data_area_id,
+            toUInt16(fiscal_year) as pnl_year,
+            toUInt16(fiscal_period) as pnl_period,
+            main_account,
+            any(account_name) as account_name,
+            {{ dim_select(trailing=true) }}
+            sum(toFloat64(coalesce(group_amount, 0.0))) as group_amount
+        from {{ ref('gold_consolidated_trial_balance') }}
+        where is_pnl = 1
+        group by consolidation_group, data_area_id, pnl_year, pnl_period, main_account
+                 {{ dim_group_by(leading=true) }}
+    ) as p
+        on p.consolidation_group = x.consolidation_group
+        and p.data_area_id = x.data_area_id
+        and p.pnl_year = x.fiscal_year
+        and p.pnl_period = x.fiscal_period
+    where abs(p.group_amount * x.removed_fraction) > {{ materiality_floor() }}
+),
+
+{# line (199): the counterpart of every other line, 106 included. Its own alias, so no WHERE re-expands an aggregate. #}
 balancing as (
     select
         consolidation_group,
@@ -301,7 +399,15 @@ balancing as (
         end_date,
         exit_gain_loss_account,
         -sum(adjustment_amount) as balancing_amount
-    from reversal_lines
+    from (
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, journal_id, end_date,
+               exit_gain_loss_account, adjustment_amount
+        from reversal_lines
+        union all
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, journal_id, end_date,
+               exit_gain_loss_account, adjustment_amount
+        from pnl_lines
+    )
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, journal_id, end_date,
              exit_gain_loss_account
 ),
@@ -324,8 +430,24 @@ journal as (
         end_date,
         journal_id,
         line_no,
-        account_role
+        account_role{{ dim_empty_strings(leading=true) }}
     from reversal_lines
+
+    union all
+
+    select
+        consolidation_group,
+        data_area_id,
+        fiscal_year,
+        fiscal_period,
+        main_account,
+        if(source_account_name != '', source_account_name, main_account) as account_name,
+        adjustment_amount,
+        end_date,
+        journal_id,
+        line_no,
+        account_role{{ dim_select(leading=true) }}
+    from pnl_lines
 
     union all
 
@@ -340,7 +462,7 @@ journal as (
         b.end_date,
         b.journal_id,
         toUInt16(199),
-        'gain_loss'
+        'gain_loss'{{ dim_empty_strings(leading=true) }}
     from balancing as b
     left join chart as ch
         on ch.main_account_id = b.exit_gain_loss_account
@@ -359,5 +481,5 @@ select
     end_date,
     journal_id,
     line_no,
-    account_role
+    account_role{{ dim_select(leading=true) }}
 from journal

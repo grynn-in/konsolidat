@@ -61,7 +61,7 @@ class BudgetOwnershipExitsModel(unittest.TestCase):
     def test_columns_are_actuals_plus_exit_kind(self):
         actual = output_columns(read(ACTUALS))
         budget = output_columns(read(BUDGET))
-        self.assertEqual(len(actual), 11, actual)
+        self.assertEqual(len(actual), 12, actual)  # cut_date: konsolidat#652 review, finding 1
         self.assertEqual(budget, actual + ["exit_kind"])
 
     def test_actuals_still_exclude_disposals(self):

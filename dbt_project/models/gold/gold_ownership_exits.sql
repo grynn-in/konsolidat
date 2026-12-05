@@ -30,7 +30,8 @@
 
    One row per exit event, the macro's columns: consolidation_group, data_area_id, fiscal_year, fiscal_period
    (P, the exit period), out_fiscal_year, out_fiscal_period (F), previous_fiscal_year, previous_fiscal_period,
-   method_before, share_before, end_date. #}
+   method_before, share_before, end_date, cut_date (the end that caused the exit, the date line 106 cuts on;
+   konsolidat#652 review, finding 1). #}
 
 select
     x.consolidation_group as consolidation_group,
@@ -43,5 +44,6 @@ select
     x.previous_fiscal_period as previous_fiscal_period,
     x.method_before as method_before,
     x.share_before as share_before,
-    x.end_date as end_date
+    x.end_date as end_date,
+    x.cut_date as cut_date
 from {{ ownership_exits() }} as x

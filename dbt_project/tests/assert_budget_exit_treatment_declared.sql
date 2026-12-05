@@ -10,14 +10,18 @@
      1. budget_exit_treatment is not exactly 'Follow ownership': blank, 'As approved, scope line' (not built), a typo.
      2. It is 'Follow ownership' but the account the exit needs is blank: exit_gain_loss_account for a 'bare' exit,
         disposal_gain_loss_account for a 'disposal' exit.
-     3. (Q3) The exit is mid-period (end_date is not the last day of the exit period, declared_periods()) and the root's
+     3. (Q3) The exit is mid-period (cut_date, the end of the link whose ending caused the exit, falls on or after the
+        exit period's start and before its last day, P's Regular span in epm_staging.fiscal_periods: the span the
+        budget line 105, the actuals journal and the actuals ERROR cut on; konsolidat#652 review, findings 1 and 5:
+        an exit no link end caused is never mid-period, nor is one whose cut falls before P) and the root's
         partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance.
    A root row that is missing reads as blank (join_use_nulls=0 fills the default), so it is flagged by rule 1.
 
    Fixtures: dbt_project/test_fixtures/assert_budget_exit_treatment_declared.must_flag.sql (flags 5),
    assert_budget_exit_treatment_declared.sql (all declared, passes) and
    assert_budget_exit_treatment_declared.equity_associate.sql (an equity associate exits mid-period, nothing declared,
-   passes). #}
+   passes), .transfer_then_lapse.sql (no link end caused the exit, passes) and .end_before_exit_period.sql (the cut
+   falls before the exit period, passes). #}
 with cycle_years as (
     select distinct fiscal_year as fiscal_year
     from {{ source('epm_staging', 'budget_cycles') }}
@@ -36,18 +40,33 @@ root as (
     group by consolidation_group
 ),
 
+{# P's declared span: the Regular period of the calendar, the span gold_fully_consolidated_budget's line 105 and the
+   actuals journal cut on #}
+exit_spans as (
+    select
+        toUInt16(fiscal_year) as span_year,
+        toUInt16(fiscal_period) as span_period,
+        min(start_date) as span_start,
+        max(end_date) as span_end
+    from {{ source('epm_staging', 'fiscal_periods') }}
+    where period_type = 'Regular'
+    group by span_year, span_period
+),
+
 exits as (
     select
         x.consolidation_group as consolidation_group,
         x.data_area_id as data_area_id,
         x.fiscal_year as fiscal_year,
         x.fiscal_period as fiscal_period,
-        x.end_date as end_date,
+        x.cut_date as cut_date,
         x.exit_kind as exit_kind,
-        dp.end_date as period_end_date
+        {# join_use_nulls=0: an exit period with no Regular span reads 1970-01-01 twice, so nothing is mid-period #}
+        sp.span_start as span_start,
+        sp.span_end as span_end
     from {{ ref('gold_budget_ownership_exits') }} as x
-    inner join {{ declared_periods() }} as dp
-        on dp.fiscal_year = x.fiscal_year and dp.fiscal_period = x.fiscal_period
+    left join exit_spans as sp
+        on sp.span_year = toUInt16(x.fiscal_year) and sp.span_period = toUInt16(x.fiscal_period)
     where x.fiscal_year in (select fiscal_year from cycle_years)
       and x.method_before in ('full', 'proportional')
 ),
@@ -58,7 +77,6 @@ judged as (
         e.data_area_id as data_area_id,
         e.fiscal_year as fiscal_year,
         e.fiscal_period as fiscal_period,
-        e.end_date as end_date,
         e.exit_kind as exit_kind,
         r.budget_exit_treatment as declared_value,
         multiIf(
@@ -68,7 +86,7 @@ judged as (
                 'Follow ownership needs exit_gain_loss_account on the root for a bare exit, and it is blank',
             e.exit_kind = 'disposal' and r.disposal_gain_loss_account = '',
                 'Follow ownership needs disposal_gain_loss_account on the root for a disposal exit, and it is blank',
-            isNotNull(e.end_date) and e.end_date != e.period_end_date
+            isNotNull(e.cut_date) and e.cut_date >= e.span_start and e.cut_date < e.span_end
                 and r.partial_period_treatment not in ('Whole period', 'Pro-rate by days', 'Stub trial balance'),
                 'mid-period exit; partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance',
             ''
