@@ -172,8 +172,10 @@ summed as (
 select
     s.scenario_id as scenario_id,
     s.data_area_id as data_area_id,
-    s.fiscal_year as fiscal_year,
-    s.fiscal_period as fiscal_period,
+    -- pinned to the contract: the slices UNION the trial balance's periods with
+    -- the lines', and ClickHouse widens a union to the common supertype
+    toUInt16(s.fiscal_year) as fiscal_year,
+    toUInt8(s.fiscal_period) as fiscal_period,
     s.allocation_dimension as allocation_dimension,
     s.member as member,
     s.main_account as main_account,
