@@ -59,27 +59,47 @@
 -- balance row has no line, and a line under materiality_floor() is dropped).
 -- Outside a deal period no journal line exists and period_fraction is 1.0.
 --
--- Closing periods (konsol#757 review M2; konsolidat#259-1, decided by Deepak
--- Pai, 6 Oct 2026: the year-end close moves amounts already translated and
--- creates no exchange difference). On a P&L key's close row the core sets
+-- The year-end close (konsol#757 review M2; konsolidat#259-1, decided by
+-- Deepak Pai, 6 Oct 2026: the year-end close moves amounts already translated
+-- and creates no exchange difference). On a P&L key's close row the core sets
 --   translated = (local + the year's local so far) x rate - the year's
 --                translated so far
 -- (consolidation_core.sql, close_pnl: the adjustment rides in
 -- retranslation_amount), so the key's translated year returns to zero. The view
--- applies the same formula to its own rows: on a row of a P&L account in a
--- Closing-type period (epm_staging.fiscal_periods) close_adjustment = the
--- year's booked_local so far x translation_rate - the year's booked_local x
--- rate so far, over the same (group, scenario, entity, dimension, member,
--- account) in earlier periods of the fiscal year. Summed over the members of
--- an account it equals the CTB's adjustment for the account, so booked ties on
--- the close row too (assert_cost_allocation_group_pnl_booked_ties_to_ctb, no
--- period excluded) and each member's booked P&L nets to 0 through the close
--- (assert_cost_allocation_group_pnl_year_end_close_nets_to_zero). Booked only:
--- no run posts in a Closing period, an allocation line is never reversed by
--- the close, so allocated translates at the row's rate and keeps the year's
--- reallocation on each member. The window reads the view's own prior rows:
--- gold_cost_allocation_pnl holds every period the scenario trial balance holds
--- for a year a run allocates in, so the year is complete.
+-- applies the same formula to its own rows: on a close row of a P&L account
+-- close_adjustment = the year's booked_local so far x translation_rate - the
+-- year's booked_local x rate so far, over the same (group, scenario, entity,
+-- dimension, member, account) in earlier periods of the fiscal year. Summed
+-- over the members of an account it equals the CTB's adjustment for the
+-- account, so booked ties on the close row too
+-- (assert_cost_allocation_group_pnl_booked_ties_to_ctb, no period excluded)
+-- and each member's booked P&L nets to 0 through the close, except in a year
+-- with a pro-rated deal period or a proportional share change, as in the core
+-- (assert_cost_allocation_group_pnl_year_end_close_nets_to_zero, fixture-only
+-- for that reason). Booked only: no run posts in a Closing period, an
+-- allocation line is never reversed by the close, so allocated translates at
+-- the row's rate and keeps the year's reallocation on each member. The window
+-- reads the view's own prior rows: gold_cost_allocation_pnl holds every period
+-- the scenario trial balance holds for a year a run allocates in, so the year
+-- is complete.
+--
+-- Which row is a close row (konsol#757 review round 2, MAJOR 1): the one the
+-- core closes, and only that. The mark is gold_trial_balance_by_partner.
+-- is_year_end_close (posting_layer 'Year-end close' in silver_gl_entries),
+-- read at the (entity, year, period, account) grain, which is what the CTB's
+-- source carries into close_pnl (`is_year_end_close = 1 and is_pnl = 1`).
+-- silver_tb_movements sets it only on the close it synthesizes: a Period-end
+-- balance year that a later year follows, a Closing period the entity did not
+-- claim with an upload, one retained-earnings account (years_to_close). A
+-- Closing period the entity claimed itself (tb_accepts_closing), or a
+-- Movement-basis entity's own close, carries no mark and the CTB translates it
+-- as activity; so does the view, and booked still ties. Keying on
+-- fiscal_periods.period_type = 'Closing' instead, as the view first did,
+-- adjusted those rows too and broke the tie wherever rates moved in the year
+-- (fixture claimed_closing_period). The CTB's own output does not carry the
+-- mark (its final select drops is_year_end_close), so the view reads the same
+-- upstream table the core does; a key's close rows are never mixed with
+-- activity in one period, so max() over partners and dimensions is exact.
 --
 -- Groups: one row set per consolidation_group the CTB consolidates the entity
 -- into (the core's per-ancestor fan-out), so an entity in two hierarchies is in
@@ -119,7 +139,8 @@
 -- that is the right value (has_account_rate; the chart's fx_method reads '' on
 -- a miss, which is the closing rate, as the core treats an undeclared account;
 -- a deal-fraction miss reads removed 0, so period_fraction is 1.0; a chart miss
--- reads is_pnl 0, so no close adjustment). The entity-period facts are an INNER
+-- reads is_pnl 0 and a close-mark miss reads 0, so no close adjustment). The
+-- entity-period facts are an INNER
 -- JOIN on purpose: an entity the CTB does not consolidate gets no row, and the
 -- two tests above say which and why.
 -- Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
@@ -281,10 +302,19 @@ deal_fractions as (
     group by consolidation_group, data_area_id, deal_year, deal_period
 ),
 
-closing_periods as (
-    select toUInt16(fiscal_year) as fiscal_year, toUInt8(fiscal_period) as fiscal_period
-    from {{ source('epm_staging', 'fiscal_periods') }}
-    where period_type = 'Closing'
+-- the core's close mark, at the grain the view keys its rows on: the
+-- (entity, year, period, account)s whose trial balance rows silver synthesized
+-- as the year-end close (konsolidat#259; see the header)
+close_marks as (
+    select
+        data_area_id,
+        toUInt16(fiscal_year) as fiscal_year,
+        toUInt8(fiscal_period) as fiscal_period,
+        main_account,
+        toUInt8(1) as is_year_end_close
+    from {{ ref('gold_trial_balance_by_partner') }}
+    where is_year_end_close = 1
+    group by data_area_id, fiscal_year, fiscal_period, main_account
 ),
 
 -- every allocated row, once per group that consolidates its entity in its period
@@ -345,8 +375,7 @@ rated as (
             ar.has_account_rate = 1, 'account',
             ma.fx_method = 'historical', 'unresolved',
             'entity_period') as rate_source,
-        toUInt8(ma.is_pnl = 1
-                and (f.fiscal_year, f.fiscal_period) in (select fiscal_year, fiscal_period from closing_periods)) as is_pnl_close_row
+        toUInt8(ma.is_pnl = 1 and cm.is_year_end_close = 1) as is_pnl_close_row
     from fanned as f
     left join ctb_account_rate as ar
         on ar.consolidation_group = f.consolidation_group
@@ -361,11 +390,16 @@ rated as (
         and df.data_area_id = f.data_area_id
         and df.fiscal_year = f.fiscal_year
         and df.fiscal_period = f.fiscal_period
+    left join close_marks as cm
+        on cm.data_area_id = f.data_area_id
+        and cm.fiscal_year = f.fiscal_year
+        and cm.fiscal_period = f.fiscal_period
+        and cm.main_account = f.main_account
 ),
 
 -- the year-end close, as the core closes a P&L key (konsolidat#259-1): on a
--- Closing-period row the booked year so far is re-expressed at the close row's
--- rate, so the key's translated year nets to zero
+-- row the core marked as the close, the booked year so far is re-expressed at
+-- the close row's rate, so the key's translated year nets to zero
 closed as (
     select
         *,
