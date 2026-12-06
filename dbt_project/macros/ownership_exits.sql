@@ -49,8 +49,10 @@
    F that a successor continued (the exit caused in P by an earlier end) put end_date, and P, on F.
 
    cut_date (konsolidat#652 review, finding 1): the date that drives an amount, the end of the link whose ending
-   caused the exit. It is the latest end in the same window that no other Ownership Period on the same node of E's
+   caused the exit. A causing end is one in the same window that no other Ownership Period on the same node of E's
    chain picks up the next day: an end that a successor or an owner-to-owner transfer continues did not take E out.
+   cut_date is the earliest causing end on each path (consolidation_ancestry.path_id; the first end breaks a path),
+   then the latest of those across paths (E leaves when its last path breaks; re-review, finding 2).
    NULL where no link end caused the exit (a method change, a lapsed declaration): the exit is then at a period end,
    so there is no mid-period cut, no line 106 (gold_ownership_exit_journal) or 105 (gold_fully_consolidated_budget)
    and no ERROR (assert_partial_period_treatment_declared, assert_budget_exit_treatment_declared rule 3). end_date
@@ -140,6 +142,7 @@
                 c.fiscal_period as fiscal_period,
                 a.link_group as node_group,
                 a.link_data_area_id as node_entity,
+                a.path_id as path_id,
                 assumeNotNull(o.end_date) as link_end,
                 {# only E's own link is derecognised by E's disposal journal #}
                 toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1) as own_disposal
@@ -181,7 +184,20 @@
               and coalesce(o2.end_date, toDate('2149-06-06')) > e.link_end
         ),
 
-        {# per exit: every end (end_date, as before), whether E's own disposal ended it, and the ends that caused it #}
+        {# each ended row, marked whether its end caused the exit (no other row on the node continues it) #}
+        ex_end_marks as (
+            select
+                el.*,
+                toUInt8((el.consolidation_group, el.data_area_id, el.fiscal_year, el.fiscal_period,
+                         el.node_group, el.node_entity, el.link_end) not in (
+                    select consolidation_group, data_area_id, fiscal_year, fiscal_period,
+                           node_group, node_entity, link_end
+                    from ex_continued
+                )) as is_cause
+            from ex_end_links as el
+        ),
+
+        {# per exit: every end (end_date, as before) and whether E's own disposal ended it #}
         ex_ends as (
             select
                 consolidation_group,
@@ -190,20 +206,28 @@
                 fiscal_period,
                 count() as n_ends,
                 max(link_end) as last_end,
-                max(own_disposal) as ended_by_own_disposal,
-                countIf(is_cause = 1) as n_cause_ends,
-                maxIf(link_end, is_cause = 1) as last_cause_end
-            from (
-                select
-                    el.*,
-                    toUInt8((el.consolidation_group, el.data_area_id, el.fiscal_year, el.fiscal_period,
-                             el.node_group, el.node_entity, el.link_end) not in (
-                        select consolidation_group, data_area_id, fiscal_year, fiscal_period,
-                               node_group, node_entity, link_end
-                        from ex_continued
-                    )) as is_cause
-                from ex_end_links as el
-            )
+                max(own_disposal) as ended_by_own_disposal
+            from ex_end_marks
+            group by consolidation_group, data_area_id, fiscal_year, fiscal_period
+        ),
+
+        {# konsolidat#652 re-review, finding 2: the cut. The first causing end on a path breaks it, so each path counts
+           its earliest; E leaves when its last path breaks, so the cut is the latest of those across paths. Ends in
+           series on one path (the sub-group sold on 10 Mar, E's own link ended on 20 Mar) cut on 10 Mar, where the
+           latest causing end took 20 Mar. #}
+        ex_path_cuts as (
+            select consolidation_group, data_area_id, fiscal_year, fiscal_period, path_id,
+                min(link_end) as path_cut_end
+            from ex_end_marks
+            where is_cause = 1
+            group by consolidation_group, data_area_id, fiscal_year, fiscal_period, path_id
+        ),
+
+        ex_cuts as (
+            select consolidation_group, data_area_id, fiscal_year, fiscal_period,
+                max(path_cut_end) as cut_end,
+                toUInt8(1) as has_cut
+            from ex_path_cuts
             group by consolidation_group, data_area_id, fiscal_year, fiscal_period
         ),
 
@@ -237,8 +261,8 @@
             c.prev_share as share_before,
             {# join_use_nulls=0: a miss reads n_ends = 0 #}
             if(en.n_ends = 0, cast(null as Nullable(Date)), cast(en.last_end as Nullable(Date))) as end_date,
-            {# join_use_nulls=0: a miss reads n_cause_ends = 0, so no cut #}
-            if(en.n_cause_ends = 0, cast(null as Nullable(Date)), cast(en.last_cause_end as Nullable(Date))) as cut_date,
+            {# join_use_nulls=0: a miss reads has_cut = 0, so no cut #}
+            if(cu.has_cut = 1, cast(cu.cut_end as Nullable(Date)), cast(null as Nullable(Date))) as cut_date,
             {# join_use_nulls=0: a miss reads ended_by_own_disposal = 0, so 'bare' #}
             if(en.ended_by_own_disposal = 1, 'disposal', 'bare') as exit_kind
         from ex_candidates as c
@@ -248,6 +272,9 @@
         left join ex_holding as h
             on h.consolidation_group = c.consolidation_group and h.data_area_id = c.data_area_id
             and h.fiscal_year = c.fiscal_year and h.fiscal_period = c.fiscal_period
+        left join ex_cuts as cu
+            on cu.consolidation_group = c.consolidation_group and cu.data_area_id = c.data_area_id
+            and cu.fiscal_year = c.fiscal_year and cu.fiscal_period = c.fiscal_period
 {%- if include_disposals %}
 {%- else %}
         where coalesce(en.ended_by_own_disposal, 0) = 0
