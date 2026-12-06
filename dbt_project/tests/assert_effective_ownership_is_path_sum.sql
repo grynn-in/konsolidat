@@ -18,12 +18,16 @@
         Opening, Adjustment     E = end of the latest Regular period before it,
                                 S = start of the earliest Regular period after it:
                                 a BOUNDARY period (S > E), between two Regular periods
-      A link's Ownership Period is the latest one that started by E.
-        held at E               it has not ended before E; and, in a boundary period,
-                                it was not ended by a disposal: a full disposal
-                                (retained interest 0, as gold_business_disposal_journal
-                                posts it) of the entity in the group, dated on its end
-                                date. A boundary period carries the state of the
+      A link is read at R: E, or, when one of the link's Ownership Periods was ended
+      inside [S, E) by a disposal that KEEPS a stake (retained interest > 0, dated on
+      its end date; konsolidat#310 K2.2), that end date. konsol opens the successor
+      the next day at the retained share, and the disposal period stays at the
+      predecessor's share and method (#171 Q2 C).
+      A link's Ownership Period is the latest one that started by R.
+        held at E               it has not ended before R; and, in a boundary period,
+                                it was not ended by a disposal: a Business Disposal
+                                of the entity in the group, a stake kept or not
+                                (konsolidat#310 K2.2), dated on its end date. A boundary period carries the state of the
                                 period before it: a change dated E + 1 posts in the
                                 next Regular period and is not seen yet, a disposal
                                 dated on or before E has already been derecognised.
@@ -113,8 +117,12 @@ ownership as (
         toUInt8(o.is_disposal = 1 and (o.consolidation_group, o.data_area_id, o.end_date) in (
             select consolidation_group, disposed_entity, disposal_date
             from {{ source('epm_staging', 'business_disposals') }}
-            where toFloat64(retained_interest_pct) <= 0.0
         )) as ended_by_disposal,
+        toUInt8(o.is_disposal = 1 and (o.consolidation_group, o.data_area_id, o.end_date) in (
+            select consolidation_group, disposed_entity, disposal_date
+            from {{ source('epm_staging', 'business_disposals') }}
+            where toFloat64(retained_interest_pct) > 0.0
+        )) as ended_by_retained,
         toUInt8(1) as hit
     from {{ source('epm_staging', 'ownership_periods') }} as o
 ),
@@ -137,7 +145,35 @@ ancestry_periods as (
     where a.consolidation_group != '' and a.data_area_id != ''
 ),
 
-{# one row per link and period: the ONE Ownership Period read (the latest started by E); join_use_nulls=0, so a
+{# R per link and period: the end date of an Ownership Period of the link ended inside [S, E) by a disposal that
+   kept a stake, else E (konsolidat#310 K2.2); join_use_nulls=0, so a link without one reads n_kept = 0 #}
+read_dates as (
+    select
+        ap.consolidation_group as consolidation_group,
+        ap.data_area_id as data_area_id,
+        ap.path_id as path_id,
+        ap.fy as fy,
+        ap.fp as fp,
+        ap.link_group as link_group,
+        ap.link_data_area_id as link_data_area_id,
+        ap.link_owner_group as link_owner_group,
+        ap.link_owner_data_area_id as link_owner_data_area_id,
+        any(ap.s_date) as s_date,
+        any(ap.e_date) as e_date,
+        if(countIf(o.ended_by_retained = 1 and o.end_date >= ap.s_date and o.end_date < ap.e_date) > 0,
+           minIf(o.end_date, o.ended_by_retained = 1 and o.end_date >= ap.s_date and o.end_date < ap.e_date),
+           any(ap.e_date)) as r_date
+    from ancestry_periods as ap
+    left join ownership as o
+        on ap.link_group = o.consolidation_group
+        and ap.link_data_area_id = o.data_area_id
+        and ap.link_owner_group = o.owner_group
+        and ap.link_owner_data_area_id = o.owner_data_area_id
+    group by ap.consolidation_group, ap.data_area_id, ap.path_id, ap.fy, ap.fp,
+             ap.link_group, ap.link_data_area_id, ap.link_owner_group, ap.link_owner_data_area_id
+),
+
+{# one row per link and period: the ONE Ownership Period read (the latest started by R); join_use_nulls=0, so a
    link with no Ownership Period reads hit = 0 #}
 link_reads as (
     select
@@ -148,14 +184,15 @@ link_reads as (
         ap.fp as fp,
         any(ap.s_date) as s_d,
         any(ap.e_date) as e_d,
+        any(ap.r_date) as r_d,
         countIf(o.hit = 1) as n_rows,
-        countIf(o.hit = 1 and o.effective_date <= ap.e_date) as n_read,
+        countIf(o.hit = 1 and o.effective_date <= ap.r_date) as n_read,
         argMaxIf(
             (o.end_date, o.ownership_pct, o.consolidation_method, o.ended_by_disposal),
             o.effective_date,
-            o.hit = 1 and o.effective_date <= ap.e_date
+            o.hit = 1 and o.effective_date <= ap.r_date
         ) as read_row
-    from ancestry_periods as ap
+    from read_dates as ap
     left join ownership as o
         on ap.link_group = o.consolidation_group
         and ap.link_data_area_id = o.data_area_id
@@ -180,7 +217,7 @@ link_states as (
             tupleElement(read_row, 3) = 'equity', 3,
             4
         ) as link_rank,
-        toUInt8(n_read > 0 and tupleElement(read_row, 1) >= e_d
+        toUInt8(n_read > 0 and tupleElement(read_row, 1) >= r_d
                 and not (s_d > e_d and tupleElement(read_row, 1) = e_d and tupleElement(read_row, 4) = 1)) as held_e,
         toUInt8(n_read > 0 and tupleElement(read_row, 1) >= s_d) as counted_s
     from link_reads

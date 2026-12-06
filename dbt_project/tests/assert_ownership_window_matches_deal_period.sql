@@ -17,6 +17,11 @@
    that last Regular period is. Opening and Adjustment periods are compared by their own tuple, as the
    disposal journal's line (0) compares them: an Opening P0 is before P1, an Adjustment P14 after P12.
 
+   A disposal that keeps a stake (retained_interest_pct > 0, konsolidat#310 K2.2) is a disposal here too:
+   konsol ends the Ownership Period on its date and opens a successor at the retained share, method
+   'equity' or 'none', neither line-consolidated. The disposal period is consolidated at the predecessor's
+   method (#171 Q2 C), and the periods after it are not.
+
    Faults, one row each:
      acquisition period not consolidated   the entity has trial-balance rows in the acquisition period
                                            and gold_consolidated_trial_balance has none (#278: a deal
@@ -83,7 +88,6 @@ disposals as (
     from {{ source('epm_staging', 'business_disposals') }} as bd
     cross join calendar as c
     where {{ deal_period_holds('c', 'bd.disposal_date') }}
-      and toFloat64(bd.retained_interest_pct) <= 0.0
     group by bd.consolidation_group, bd.disposed_entity, bd.disposal_date
 ),
 
