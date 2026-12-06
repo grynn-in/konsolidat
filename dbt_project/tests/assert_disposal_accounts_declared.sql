@@ -51,10 +51,13 @@
 -- It replaces the business_combination row for that case, whose "owned before the first trial balance" reading is
 -- wrong there. Fixture: .held_through_parent.must_flag.
 -- Refused by name (PR #424 re-review finding 2; standing rule, NOT Deepak Pai's own pick): another Business Disposal
--- of (G, E) in the same period as this disposal, or a Business Combination of (G, E) dated after it in that period.
+-- of (G, E) in the same period as this disposal, or a Business Combination of (G, E) dated on or after it in that
+-- period, other than the acquisition of the holding sold (round 2, finding 3). Refused whether or not a later disposal
+-- is posted: date the re-acquisition in a later period.
 -- The journals bound their windows by whole periods, so two holdings inside one period cannot be told apart. Field
--- same_period_event, value the documents. Fixture: .same_period_reacquisition.must_flag (sold 10 Mar, bought back
--- 20 Mar, sold again in June). The previous-disposal branch of the legacy refusal: .reacquired_after_disposal (passes)
+-- same_period_event, value the documents. Fixtures: .same_period_reacquisition.must_flag (sold 10 Mar, bought back
+-- 20 Mar, sold again in June) and .same_date_reacquisition.must_flag (bought back on the sale date, no second
+-- sale). The previous-disposal branch of the legacy refusal: .reacquired_after_disposal (passes)
 -- and .reacquired_without_combination.must_flag (PR #424 re-review finding 3).
 -- Also refused by name (konsol#117 pair 3, row K3): a disposal of an interest in a joint operation, i.e. the entity's
 -- ownership_periods (the row covering the disposal date) or its latest gold_entity_ownership row at or before the disposal period say 'proportional'. One more
@@ -200,7 +203,8 @@ deal_ancestor_combination as (
 -- so inside one period they cannot tell the holdings apart: a holding bought back after this disposal in its own
 -- period is never read by the next disposal, and its NCI at acquisition would stay on nci_account. Refused by name on
 -- this disposal: another Business Disposal of (G, E) in the same period (either order), or a Business Combination of
--- (G, E) dated after this disposal in the same period. ord = fiscal_year x 1000 + fiscal_period, the Regular period
+-- (G, E) dated on or after this disposal in the same period (round 2, finding 3: on the date too), other than the
+-- acquisition of the holding sold (stint_acquisition). Refused whether or not a later disposal is posted. ord = fiscal_year x 1000 + fiscal_period, the Regular period
 -- holding the date (deal_period_holds(), lowest tuple), as the journal finds it.
 deal_ord as (
     select
@@ -228,6 +232,24 @@ combination_ord as (
     group by bc.name
 ),
 
+{# PR #424 re-review round 2, finding 3: the acquisition of the holding this disposal sells (the earliest Business
+   Combination of (G, E) after the previous disposal and on or before this one) is not a re-acquisition, so a
+   re-acquisition dated ON the disposal date is caught (>=) without naming it. join_use_nulls = 0: a miss reads ''. #}
+stint_acquisition as (
+    select
+        bd.name as deal,
+        argMin(bc.name, (bc.acquisition_date, bc.name)) as combination
+    from {{ source('epm_staging', 'business_disposals') }} as bd
+    inner join {{ source('epm_staging', 'business_combinations') }} as bc
+        on bc.consolidation_group = bd.consolidation_group
+        and bc.acquired_entity = bd.disposed_entity
+    left join previous_disposal as pd
+        on pd.deal = bd.name
+    where bc.acquisition_date <= bd.disposal_date
+      and bc.acquisition_date > ifNull(pd.previous_disposal_date, toDate('1970-01-01'))
+    group by bd.name
+),
+
 same_period_events as (
     select deal, arrayStringConcat(arraySort(groupUniqArray(event)), '; ') as events
     from (
@@ -247,7 +269,10 @@ same_period_events as (
             on c.consolidation_group = d.consolidation_group
             and c.acquired_entity = d.disposed_entity
             and c.ord = d.ord
-        where c.acquisition_date > d.disposal_date
+        left join stint_acquisition as sa
+            on sa.deal = d.deal
+        where c.acquisition_date >= d.disposal_date
+          and c.combination != sa.combination
     )
     group by deal
 ),
@@ -391,7 +416,7 @@ judged as (
             c.is_refusal = 1 and c.field = 'consolidation_method', 'disposal of an interest in a joint operation (consolidation_method proportional) is not implemented: end the Ownership Period instead',
             c.is_refusal = 1 and c.field = 'business_combination', 'disposal of a partly owned subsidiary with no Business Combination in this group is not implemented: its opening NCI is a topside line that the disposal journal cannot derecognise yet (konsolidat#310)',
             c.is_refusal = 1 and c.field = 'held_through', concat('held through ', c.value, '''s Business Combination; a disposal of an indirectly held entity is not supported yet: the NCI at acquisition is booked on ', c.value, '''s rows, which the disposal journal does not read (konsolidat#310)'),
-            c.is_refusal = 1 and c.field = 'same_period_event', concat(c.value, ' falls in the same period as this disposal: the disposal and exit journals count in whole periods, so they cannot tell two holdings of one entity apart inside one period, and the later derecognition would miss the NCI of the holding re-acquired there; date it in another period (konsolidat#310)'),
+            c.is_refusal = 1 and c.field = 'same_period_event', concat(c.value, ' falls in the same period as this disposal: the disposal and exit journals count in whole periods, so they cannot tell two holdings of one entity apart inside one period, and a later derecognition would miss the NCI of the holding re-acquired there. This disposal is refused whether or not a later disposal is posted: date the re-acquisition, or the other disposal, in a later period (konsolidat#310)'),
             c.is_refusal = 1 and c.field = 'partial_period_treatment', 'disposal of a partly owned subsidiary mid-period under Pro-rate by days is not implemented until konsolidat#347: the NCI attribution ignores pro-rating',
             c.is_refusal = 1, 'a partial disposal or a retained interest is not implemented: only the sale of the group''s whole holding is (konsolidat#310)',
             c.value = '', 'missing',
