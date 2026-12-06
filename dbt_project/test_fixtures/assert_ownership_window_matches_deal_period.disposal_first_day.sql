@@ -5,6 +5,8 @@
 -- gate: expect assert_post_disposal_excluded pass
 -- gate: expect assert_ownership_chain_complete pass
 -- gate: expect assert_disposal_journal_balances pass
+-- konsolidat#310 K1.2: gold_business_disposal_journal reads gold_nci_attribution_journal through carried_amounts();
+-- named so it exists (empty): epm_gold.gold_nci_attribution_journal.
 -- konsolidat#171 / #252 (PR #345 review, finding 2): a full disposal dated on the FIRST day of a fiscal year
 -- that declares a one-day Opening period. April fiscal years: FY2025 runs 2025-04-01 to 2026-03-31, with P0
 -- Opening on 2025-04-01 (konsol's default), P1 = April 2025 ... P12 = March 2026, P13 Closing and P14

@@ -42,6 +42,13 @@ What a fixture declares. Optional `-- gate:` lines, anywhere in the file:
     -- gate: expect <test> pass          judge this test (repeatable)
     -- gate: expect <test> flag <N>      it must FAIL or WARN with exactly N
                                         results (the count is required)
+    -- gate: expect <test> flag <N> <column>=<value>
+                                        as above, and all N rows carry that
+                                        value in that column of the test's
+                                        output (PR #424 re-review finding 2:
+                                        a count alone passes when the same
+                                        number of rows flags for the wrong
+                                        reason, e.g. under another field)
     -- gate: expect <model> built       the model must build (a fixture whose
                                         rule is the model's own guard)
     -- gate: refuse <model> <text>      the build must ERROR on <model> with
@@ -133,6 +140,9 @@ INSERT_RE = re.compile(r"^\s*INSERT\s+INTO\s+(zzg_\w+\.\w+)", re.I)
 # falls back to test mode and a plain fixture then passes on an empty table.
 DIRECTIVE_RE = re.compile(r"^-- gate: (build|expect|refuse) (\S.*?)\s*$")
 DIRECTIVE_LIKE_RE = re.compile(r"^--\s*gate\b", re.I)
+#: `<column>=<value>` after a flag count: the column of the test's output the
+#: flagged rows must carry the value in.
+WHERE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(\S+)$")
 #: dbt exits 1 when a node fails and 2 when the invocation itself is wrong (a bad
 #: selector or flag). Only 0 and 1 mean the selected nodes ran.
 DBT_RAN = (0, 1)
@@ -149,7 +159,7 @@ def spec(path):
         text = f.read()
     must_flag = ".must_flag." in name
     s = {"name": name, "text": text, "mode": "test", "selector": None,
-         "expect": [], "refuse": None, "must_flag": must_flag}
+         "expect": [], "refuse": None, "must_flag": must_flag, "where": {}}
     directives = []
     for line in text.splitlines():
         if DIRECTIVE_LIKE_RE.match(line):
@@ -163,9 +173,19 @@ def spec(path):
             s["mode"], s["selector"] = "build", shlex.split(arg)
         elif key == "expect":
             parts = arg.split()
-            if len(parts) not in (2, 3) or parts[1] not in ("pass", "flag", "built"):
+            if len(parts) not in (2, 3, 4) or parts[1] not in ("pass", "flag", "built"):
                 raise SystemExit(f"{name}: bad directive `gate: expect {arg}`")
-            s["expect"].append((parts[0], parts[1], int(parts[2]) if len(parts) == 3 else None))
+            if len(parts) == 4:
+                m = WHERE_RE.match(parts[3])
+                if parts[1] != "flag" or not m:
+                    raise SystemExit(f"{name}: bad directive `gate: expect {arg}`; "
+                                     "write `expect <test> flag <N> <column>=<value>`")
+                if parts[0] in s["where"]:
+                    # One filter per test: a second used to overwrite the first silently (round 3, finding 3 b).
+                    raise SystemExit(f"{name}: a second `<column>=<value>` for {parts[0]}; "
+                                     "one test takes one filter")
+                s["where"][parts[0]] = m.groups()
+            s["expect"].append((parts[0], parts[1], int(parts[2]) if len(parts) >= 3 else None))
         elif key == "refuse":
             model, _, needle = arg.partition(" ")
             s["refuse"] = (model, needle.strip().strip('"'))
@@ -396,6 +416,10 @@ def run_fixture(client, dbt, project, manifest, tables, s, log_dir, dim_vars=DIM
     problems = judge(s, results, out) if code in DBT_RAN else [
         f"dbt exited {code}: the invocation failed before anything ran (bad selector or flag?); "
         f"see {log}"]
+    if code in DBT_RAN and s["where"]:
+        # Before the reset: the compiled test reads the scratch tables.
+        problems += where_problems(s, results, load_compiled(project),
+                                   lambda sql, col, val: count_where(client, sql, col, val))
     reset_scratch(client, create=False)
     for p in problems:
         print(f"    PROBLEM: {p}", flush=True)
@@ -413,6 +437,48 @@ def load_results(project):
         name = r["unique_id"].split(".")[-1] if r["unique_id"].startswith("test.") else r["unique_id"].split(".")[2]
         out[name] = (r["unique_id"].split(".")[0], r["status"], r.get("failures"), r.get("message") or "")
     return out
+
+
+def load_compiled(project):
+    """{test name: compiled SQL} from run_results.json, for the column checks."""
+    path = os.path.join(project, "target", "run_results.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    return {r["unique_id"].split(".")[-1]: r.get("compiled_code") or ""
+            for r in data.get("results", []) if r["unique_id"].startswith("test.")}
+
+
+def count_where(client, sql, column, value):
+    """Rows of the compiled test whose column holds value. The newline before
+    the bracket closes a trailing `--` comment of the compiled SQL."""
+    return int(client.query(f"select count() from (\n{sql}\n) where toString({column}) = {{v:String}}",
+                            parameters={"v": value}).result_rows[0][0])
+
+
+def where_problems(s, results, compiled, count_rows):
+    """`expect <test> flag <N> <column>=<value>`: all N flagged rows carry the
+    value. Only judged where the test flagged N (judge reports the rest)."""
+    problems = []
+    for test, (column, value) in s["where"].items():
+        n = next(n for t, v, n in s["expect"] if t == test and v == "flag")
+        got = results.get(test)
+        if not got or got[1] not in FLAGGED or got[2] != n:
+            continue
+        sql = compiled.get(test)
+        if not sql:
+            problems.append(f"{test}: no compiled SQL in run_results.json to check {column}={value}")
+            continue
+        try:
+            hits = count_rows(sql, column, value)
+        except Exception as e:  # e.g. the test returns no such column: this fixture fails, the shard goes on
+            first = str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__
+            problems.append(f"{test}: could not count {column}={value} in its output: {first}")
+            continue
+        if hits != n:
+            problems.append(f"{test} must flag exactly {n} with {column}={value}, got {hits} of {got[2]}")
+    return problems
 
 
 def judge(s, results, out):

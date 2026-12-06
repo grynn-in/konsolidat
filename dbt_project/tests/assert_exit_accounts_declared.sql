@@ -3,8 +3,9 @@
 -- assumes an account code (design §1), so an undeclared account would post to main_account '' or be dropped;
 -- this test stops the build and names it. One row per exit event and field: group, entity, exit period, field,
 -- the value found, and why it is not acceptable. It mirrors assert_disposal_accounts_declared, whose rule it reuses.
--- Fixtures: test_fixtures/assert_exit_accounts_declared.must_flag.sql (4 rows), .declared.sql (passes), .zero_balance.sql
--- (passes), .flagged_without_disposal.must_flag.sql (1 row).
+-- Fixtures: test_fixtures/assert_exit_accounts_declared.must_flag.sql (4 rows), .declared.sql (passes), .legacy_partly_owned.must_flag.sql (1 row), .zero_balance.sql
+-- (passes), .flagged_without_disposal.must_flag.sql (1 row), .held_through_own_link_end.must_flag.sql (1 row),
+-- .own_link_end_then_ancestor_sold.must_flag.sql (1 row), .ancestor_sold.sql (passes).
 --
 -- Exit events come from macros/ownership_exits() (X1): E live in G the previous declared period, not live in P,
 -- not ended by its own full Business Disposal. Read from gold_ownership_exits, the macro materialised once (task
@@ -33,6 +34,20 @@
 --                             warehouse (ownership_resolution ended_by_disposal needs both), so its end posts as
 --                             an exit. Reason 'is_disposal_without_business_disposal': fix the data (submit the
 --                             disposal, or clear is_disposal)
+--   business_combination      refused (PR #424 re-review finding 4; standing rule, NOT Deepak Pai's own pick): a bare
+--                             exit that carries something, of a partly owned subsidiary (method_before 'full',
+--                             share_before below 1) with no Business Combination of (G, E) in its stint. Its opening
+--                             NCI is a topside line the exit journal cannot derecognise. Fixtures
+--                             .legacy_partly_owned.must_flag (1 row) and .declared (with its Business Combination,
+--                             passes)
+--   held_through              refused: as business_combination, but an ancestor of E has a Business Combination in G
+--                             (the group bought the sub-group that holds E); named with its own message. Not refused
+--                             (PR #424 re-review rounds 2 and 3, finding 1) when E's own link did not end and a full
+--                             Business Disposal of that ancestor in G, in E's stint and on or before the exit's date,
+--                             took E out: the group sold the sub-group and E left with it. Fixtures
+--                             .held_through_own_link_end.must_flag (E's own link ends, S keeps E: 1 row),
+--                             .own_link_end_then_ancestor_sold.must_flag (E's own link ends, S sold later in the period:
+--                             1 row) and .ancestor_sold (S sold: passes)
 -- A declared account must be a Published posting leaf of the chart: the same rule as
 -- assert_disposal_accounts_declared, membership in silver_main_accounts (status 'Published', is_group = 0,
 -- main_account_id != '').
@@ -153,6 +168,147 @@ disposal_flagged as (
     where is_disposal = 1
 ),
 
+{# PR #424 re-review finding 4 (chosen under the 5 Nov 2026 standing rule, no silent fallback; NOT Deepak Pai's own
+   pick): a bare exit of a PARTLY OWNED subsidiary (method_before 'full', share_before below 1) with no Business
+   Combination of (G, E) in its stint. Such a subsidiary was owned before the first trial balance: its opening NCI is a
+   topside line, which the exit journal's line 104 does not read, so the NCI would stay on nci_account (and
+   assert_nci_derecognised_on_disposal would later blame a correct disposal for it). The stint starts after the latest
+   earlier derecognition of (G, E): a Business Disposal dated before this exit's date, or an earlier exit's date. The
+   exit's date is its end_date, or the end of P when no end date caused it (a method change). As in
+   assert_disposal_accounts_declared, an entity held through an ANCESTOR's Business Combination gets its own row
+   (field held_through). Only an exit that carries something is refused (has_carried). #}
+exit_dates as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        x.method_before as method_before,
+        x.share_before as share_before,
+        ifNull(x.end_date, pe.period_end) as exit_date,
+        x.own_link_ended as own_link_ended
+    from {{ ref('gold_ownership_exits') }} as x
+    inner join (
+        select toUInt16(fiscal_year) as fiscal_year, toUInt16(fiscal_period) as fiscal_period, max(end_date) as period_end
+        from {{ source('epm_staging', 'fiscal_periods') }}
+        group by fiscal_year, fiscal_period
+    ) as pe
+        on pe.fiscal_year = toUInt16(x.fiscal_year) and pe.fiscal_period = toUInt16(x.fiscal_period)
+),
+
+-- the latest earlier derecognition of (G, E) before each exit: 1970-01-01 when none (UNION ALL + GROUP BY, so no
+-- join miss is read under join_use_nulls = 0)
+exit_stint_start as (
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, max(previous_date) as stint_start
+    from (
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, toDate('1970-01-01') as previous_date
+        from exit_dates
+
+        union all
+
+        select x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, o.exit_date
+        from exit_dates as x
+        inner join exit_dates as o
+            on o.consolidation_group = x.consolidation_group and o.data_area_id = x.data_area_id
+        where (o.fiscal_year, o.fiscal_period) < (x.fiscal_year, x.fiscal_period)
+
+        union all
+
+        select x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, bd.disposal_date
+        from exit_dates as x
+        inner join {{ source('epm_staging', 'business_disposals') }} as bd
+            on bd.consolidation_group = x.consolidation_group and bd.disposed_entity = x.data_area_id
+        where bd.disposal_date < x.exit_date
+    )
+    group by consolidation_group, data_area_id, fiscal_year, fiscal_period
+),
+
+exit_combination as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        count() as n_combinations
+    from exit_dates as x
+    inner join exit_stint_start as st
+        on st.consolidation_group = x.consolidation_group and st.data_area_id = x.data_area_id
+        and st.fiscal_year = x.fiscal_year and st.fiscal_period = x.fiscal_period
+    inner join {{ source('epm_staging', 'business_combinations') }} as bc
+        on bc.consolidation_group = x.consolidation_group and bc.acquired_entity = x.data_area_id
+    where bc.acquisition_date <= x.exit_date
+      and bc.acquisition_date > st.stint_start
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
+),
+
+{# PR #424 re-review round 2, finding 1, narrowed in round 3, finding 1 (standing rule, NOT Deepak Pai's own pick): an
+   ancestor whose full Business Disposal in this group (retained interest 0) took E out is not a holding-through cause.
+   The group sold the sub-group S and E left with it: S's disposal reverses the NCI at acquisition (line 104) and E's
+   exit journal reverses E's NCI attribution. Only when E's OWN link did not end (own_link_ended = 0, ownership_exits):
+   end_date is the latest end on E's whole chain, so a date or period match also cleared S when E's own link ended
+   first and S was sold later in the period. The disposal is in E's stint (after its latest earlier derecognition,
+   exit_stint_start) and on or before the exit's date. The refusal stays when E's own link ends, S sold or not. #}
+exit_ancestor_disposed as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        bd.disposed_entity as ancestor
+    from exit_dates as x
+    inner join exit_stint_start as st
+        on st.consolidation_group = x.consolidation_group and st.data_area_id = x.data_area_id
+        and st.fiscal_year = x.fiscal_year and st.fiscal_period = x.fiscal_period
+    inner join {{ source('epm_staging', 'business_disposals') }} as bd
+        on bd.consolidation_group = x.consolidation_group
+    where x.own_link_ended = 0
+      and toFloat64(bd.retained_interest_pct) <= 0.0
+      and bd.disposed_entity != x.data_area_id
+      and bd.disposal_date <= x.exit_date
+      and bd.disposal_date > st.stint_start
+),
+
+exit_ancestor_combination as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        arrayStringConcat(arraySort(groupUniqArray(bc.acquired_entity)), ', ') as all_ancestors,
+        arrayStringConcat(arraySort(groupUniqArrayIf(bc.acquired_entity,
+            (x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, bc.acquired_entity) not in (
+                select consolidation_group, data_area_id, fiscal_year, fiscal_period, ancestor from exit_ancestor_disposed))), ', ') as ancestors
+    from exit_dates as x
+    inner join {{ source('epm_staging', 'consolidation_ancestry') }} as a
+        on a.consolidation_group = x.consolidation_group and a.data_area_id = x.data_area_id
+    inner join {{ source('epm_staging', 'business_combinations') }} as bc
+        on bc.consolidation_group = x.consolidation_group and bc.acquired_entity = a.link_data_area_id
+    where a.link_data_area_id != x.data_area_id
+      and a.link_data_area_id != ''
+      and bc.acquisition_date <= x.exit_date
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
+),
+
+exit_legacy as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        {# every holding-through ancestor sold with E (finding 1): nothing is left to refuse #}
+        toUInt8(x.method_before = 'full' and x.share_before < 1.0 - 0.00000001
+                and coalesce(ec.n_combinations, 0) = 0
+                and not (coalesce(ea.all_ancestors, '') != '' and coalesce(ea.ancestors, '') = '')) as no_combination,
+        coalesce(ea.ancestors, '') as combination_ancestors
+    from exit_dates as x
+    left join exit_combination as ec
+        on ec.consolidation_group = x.consolidation_group and ec.data_area_id = x.data_area_id
+        and ec.fiscal_year = x.fiscal_year and ec.fiscal_period = x.fiscal_period
+    left join exit_ancestor_combination as ea
+        on ea.consolidation_group = x.consolidation_group and ea.data_area_id = x.data_area_id
+        and ea.fiscal_year = x.fiscal_year and ea.fiscal_period = x.fiscal_period
+),
+
 exits as (
     select
         x.consolidation_group as consolidation_group,
@@ -164,7 +320,9 @@ exits as (
         toUInt8(df.data_area_id != '') as flagged_disposal,
         toUInt8(coalesce(r.n_root, 0) > 0) as has_root,
         coalesce(r.exit_gain_loss_account, '') as exit_gain_loss_account,
-        coalesce(r.nci_account, '') as nci_account
+        coalesce(r.nci_account, '') as nci_account,
+        toUInt8(coalesce(el.no_combination, 0) = 1) as no_combination,
+        coalesce(el.combination_ancestors, '') as combination_ancestors
     from {{ ref('gold_ownership_exits') }} as x
     left join root as r
         on r.consolidation_group = x.consolidation_group
@@ -177,6 +335,9 @@ exits as (
     left join disposal_flagged as df
         on df.consolidation_group = x.consolidation_group and df.data_area_id = x.data_area_id
         and df.end_date = x.end_date
+    left join exit_legacy as el
+        on el.consolidation_group = x.consolidation_group and el.data_area_id = x.data_area_id
+        and el.fiscal_year = x.fiscal_year and el.fiscal_period = x.fiscal_period
 ),
 
 checks as (
@@ -185,10 +346,13 @@ checks as (
         field, value, required, is_account
     from exits
     array join
-        ['root_row', 'exit_gain_loss_account', 'nci_account', 'is_disposal'] as field,
-        [if(has_root = 1, 'declared', ''), exit_gain_loss_account, nci_account, ''] as value,
-        [toUInt8(1), toUInt8(has_root = 1 and has_carried = 1), toUInt8(has_root = 1 and carried_nci = 1), flagged_disposal] as required,
-        [0, 1, 1, 0] as is_account
+        ['root_row', 'exit_gain_loss_account', 'nci_account', 'is_disposal', 'business_combination', 'held_through'] as field,
+        [if(has_root = 1, 'declared', ''), exit_gain_loss_account, nci_account, '',
+         'none in this group for the holding that left', combination_ancestors] as value,
+        [toUInt8(1), toUInt8(has_root = 1 and has_carried = 1), toUInt8(has_root = 1 and carried_nci = 1), flagged_disposal,
+         toUInt8(has_carried = 1 and no_combination = 1 and combination_ancestors = ''),
+         toUInt8(has_carried = 1 and no_combination = 1 and combination_ancestors != '')] as required,
+        [0, 1, 1, 0, 0, 0] as is_account
 ),
 
 judged as (
@@ -202,6 +366,8 @@ judged as (
         multiIf(
             c.required = 0, '',
             c.field = 'is_disposal', 'is_disposal_without_business_disposal',
+            c.field = 'business_combination', 'exit of a partly owned subsidiary with no Business Combination in this group is not implemented: its opening NCI is a topside line that the exit journal cannot derecognise (konsolidat#310)',
+            c.field = 'held_through', concat('held through ', c.value, '''s Business Combination; an exit of an indirectly held partly owned entity is not supported yet: the NCI at acquisition is booked on ', c.value, '''s rows, which the exit journal does not read (konsolidat#310)'),
             c.value = '', 'missing',
             c.is_account = 1 and coalesce(ch.main_account_id, '') = '', 'not a posting account of the chart',
             ''

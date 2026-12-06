@@ -29,14 +29,15 @@
    the remeasurement of the retained interest is out of scope (design §5,
    §7) and is to be named by a warning test, not posted wrong.
 
-   The lines, from what the group carries for the entity at the disposal
-   period-end:
-     (0) derecognised   every NON-equity balance-sheet account of the entity
-                        at -(its cumulative balance) x 100%, from the entity
-                        trial balance (gold_trial_balance: the cumulative
-                        signed movements up to and including the disposal
-                        period, year-end close rows included), translated at
-                        the disposal period's governed Closing rate. Assets
+   The lines, from what the group carries for the entity through the
+   disposal period. Lines (0) to (4) are the macro carried_amounts(), the
+   one rule gold_ownership_exit_journal reads too (konsolidat#310 Q3 B,
+   decided 22 Nov 2026 by Deepak Pai); each reverses the to-date carried
+   amount on the account its source posted to:
+     (0) derecognised   every NON-equity balance-sheet account of the entity:
+                        layer 1 (gold_consolidated_trial_balance.group_amount,
+                        100% for full, already in group currency) plus the
+                        acquisition journal's opening_balance lines. Assets
                         are credited out, liabilities debited out: the net of
                         these lines is -(net assets at disposal). The equity
                         accounts are NOT touched: the acquisition journal
@@ -49,19 +50,25 @@
      (1) goodwill       Cr goodwill_account by the goodwill the entity's
                         acquisition journal(s) booked in this group, net of
                         the amortisation gold_goodwill_amortisation_journal
-                        posted in the periods BEFORE the disposal period
+                        posted, which stops BEFORE the disposal period
                         (design §1: amortise "until fully amortised or
                         disposal"; row J5b stops the schedule there).
      (2) fva            Cr fair_value_adjustment_account by the fair-value
                         adjustments the acquisition booked (no FVA run-off
                         model exists, so the whole amount remains)
-     (3) cta            the group's CTA line (main_account 'CTA', where
-                        gold_fully_consolidated_tb carries gold_fx_revaluation)
-                        by -(the entity's accumulated CTA in this group up to
-                        the disposal period): IAS 21.48 recycling to P&L, the
-                        counterpart being inside the gain or loss
-     (4) nci            Dr nci_account by the NCI the acquisition journal
-                        credited (derecognised)
+     (3) cta            the group's CTA line (main_account 'CTA') by -(the
+                        CTA the group carries for the entity): its
+                        gold_fx_revaluation plug (100%) plus
+                        gold_nci_attribution_journal's CTA leg, so only the
+                        group's share is recycled to P&L (IAS 21.48, 21.48B)
+                        and the minority's share leaves inside line (4)
+     (4) nci            Dr nci_account by the cumulative NCI balance: the NCI
+                        the acquisition journal credited plus every
+                        gold_nci_attribution_journal NCI line (IFRS 10.B98
+                        (a)(ii)). Before konsolidat#310 this line and line (3)
+                        read the acquisition NCI and the whole CTA, so a
+                        partly owned subsidiary was mis-derecognised (and
+                        assert_disposal_accounts_declared refused it).
      (5) proceeds       Dr disposal_proceeds_account, one line per
                         business_disposal_proceeds row translated from its
                         own currency at the disposal period's Closing rate
@@ -70,7 +77,25 @@
                         settles deal cash through (design §1)
      (6) gain_loss      disposal_gain_loss_account (P&L): -(sum of every
                         other line), so a credit is a gain: proceeds - (net
-                        assets + goodwill + FVA - NCI) + CTA recycled.
+                        assets + goodwill + FVA - NCI) + the group's CTA
+                        recycled.
+
+   The window (PR #424 review finding 1): lines (0) to (4) sum what was carried from the first period after the
+   previous derecognition of (G, E), a Business Disposal or a bare exit (macro disposal_window_starts()), so a
+   disposal after a re-entry reverses the current holding only. Before, every period from the first was read and a
+   second disposal reversed the first holding again.
+
+   Known gap, konsolidat#371 (X25; PR #424 review finding 3): the core does not re-translate the opening balance an
+   acquisition's line (0) brings in (consolidation_core: the retranslation base is the in-group movements only). For a
+   foreign subsidiary acquired with trial-balance history, line (0) here and line (3) are each misstated by
+   OB x (C(disposal) - C(acquisition)), in opposite directions, so the gain or loss is right.
+   assert_disposal_hand_table.opening_balance_rate_change pins the current values and the correct ones.
+
+   Not derecognised (PR #424 review finding 2): the opening NCI of a LEGACY partly owned subsidiary, one owned before
+   the first trial balance with no Business Combination in the group. That NCI is a topside line
+   (gold_nci_attribution_journal's header) that line (4) does not read, and its pre-TB minority CTA sits in the 100%
+   CTA plug. assert_disposal_accounts_declared refuses such a disposal by name (field business_combination), and
+   assert_nci_derecognised_on_disposal (ERROR) checks that no NCI is left on the entity after any disposal.
 
    Not here: the parent's own investment line. The acquisition journal's Cr
    investment_account eliminated the parent's carrying amount against the
@@ -78,21 +103,22 @@
    the parent's business, and any difference to this group figure is a
    manual topside (design §7).
 
-   Currency: the derecognised balances are translated from the entity's
-   accounting currency (epm_staging.entities) and the proceeds lines from
-   their own currency to the group's reporting currency at the disposal
-   period's governed Closing rate, the period mapped through
-   rate_period_map() like every trial-balance translation. A line already
-   in group currency translates at 1. The header's total_proceeds, used when
-   the document has no lines, is translated from its proceeds_currency the
-   same way. The goodwill, FVA, NCI and CTA figures are already in group
-   currency.
+   Currency: lines (0) to (4) are what the group carries, already in group
+   currency (layer 1 translated each balance, gold_fx_revaluation carries
+   the difference as CTA). The proceeds lines are translated from their own
+   currency to the group's reporting currency at the disposal period's
+   governed Closing rate, the period mapped through rate_period_map() like
+   every trial-balance translation. A line already in group currency
+   translates at 1. The header's total_proceeds, used when the document has
+   no lines, is translated from its proceeds_currency the same way. The
+   entity's own currency must still be rated for the disposal period (row
+   J9 below): an unrated entity posts nothing, as before.
 
    A missing rate stops the disposal, it never zeroes it (row J9, PR #203
-   review 3 + 4): the entity's rate and every proceeds line's rate are INNER
-   JOINed from the disposal's rate set (disposal_rates), and `disposals`
-   keeps only the documents whose every line found one, so an unrated
-   disposal posts NOTHING. Before, a LEFT JOIN miss read 0 under
+   review 3 + 4): `disposals` keeps only the documents whose entity currency
+   and every proceeds line's currency have a rate in the disposal's rate set,
+   and every proceeds line is INNER JOINed from it (disposal_rates), so an
+   unrated disposal posts NOTHING. Before, a LEFT JOIN miss read 0 under
    join_use_nulls = 0: an unrated proceeds currency booked proceeds 0 and a
    false loss, an unrated entity currency derecognised nothing and booked a
    false gain. assert_deal_rate_resolved names the pair (deal, from, to,
@@ -345,17 +371,6 @@ disposal_rates as (
     from disposals
 ),
 
-{# each disposal's rate from the entity's currency into the group's #}
-disposal_entity_rate as (
-    select
-        d.deal as deal,
-        r.rate as entity_rate
-    from disposals as d
-    inner join disposal_rates as r
-        on r.deal = d.deal
-        and r.from_currency = d.entity_currency
-),
-
 {# line (5): the proceeds lines, each translated from its own currency #}
 proceeds_lines as (
     select
@@ -386,151 +401,37 @@ header_proceeds_rated as (
     where abs(d.header_proceeds) > {{ materiality_floor() }}
 ),
 
-{# lines (1), (2), (4): what the entity's acquisition journal(s) booked in
-   this group up to the disposal period #}
-acquired as (
+{# lines (0) and (101)-(104): what the group carries for the entity through the disposal period, read from
+   carried_amounts() (konsolidat#310 Q3 B, decided 22 Nov 2026 by Deepak Pai: one rule, shared with
+   gold_ownership_exit_journal; rejected A, fixing this journal in place, and C, a layer over the exit journal).
+   Every period up to AND including the disposal period, by tuple, from the period disposal_window_starts() gives
+   (PR #424 review finding 1): the period after the previous Business Disposal of (G, E), or the period after its
+   latest exit period P_x (not its first period out: re-review finding 1, a year-end exit leaves P13/P14/P0 rows
+   carried), whichever is later. What an earlier disposal or exit journal reversed is not carried any more, so
+   a disposal after a re-entry reverses the current holding only; with no earlier one, all history. Fixtures
+   assert_disposal_hand_table.reentry_after_disposal, .reentry_after_exit and .reentry_after_year_end_exit. The macro's goodwill reads the amortisation
+   journal through the disposal period; that journal stops before it (row J5b), so this is the amortisation
+   posted BEFORE the disposal period, as before. EQ_INVEST is not read (include_equity_method=false): line 105
+   of this journal is the post-disposal P&L. Each line is posted on the account its source posted to: the
+   goodwill, FVA and NCI on the root's declared accounts (the acquisition and attribution journals post there),
+   the CTA on 'CTA', line (0) on the entity's own accounts. #}
+carried as (
     select
         d.deal as deal,
-        sumIf(j.adjustment_amount, j.account_role = 'goodwill') as goodwill,
-        sumIf(j.adjustment_amount, j.account_role = 'fva') as fva,
-        sumIf(j.adjustment_amount, j.account_role = 'nci') as nci
-    from {{ ref('gold_business_combination_journal') }} as j
+        s.main_account as main_account,
+        s.line_no as line_no,
+        s.account_role as account_role,
+        any(s.account_name) as source_account_name,
+        sum(s.amount) as carried_amount
+    from ({{ carried_amounts(include_equity_method=false) }}) as s
     inner join disposals as d
-        on d.consolidation_group = j.consolidation_group
-        and d.data_area_id = j.data_area_id
-    where (toUInt16(j.fiscal_year), toUInt16(j.fiscal_period)) <= (d.fiscal_year, d.fiscal_period)
-    group by d.deal
-),
-
-{# line (1): the amortisation already posted against that goodwill, in the
-   periods before the disposal period (negative amounts) #}
-amortised as (
-    select
-        d.deal as deal,
-        sum(a.adjustment_amount) as amortised
-    from {{ ref('gold_goodwill_amortisation_journal') }} as a
-    inner join disposals as d
-        on d.consolidation_group = a.consolidation_group
-        and d.data_area_id = a.data_area_id
-    where a.account_role = 'goodwill'
-      and (toUInt16(a.fiscal_year), toUInt16(a.fiscal_period)) < (d.fiscal_year, d.fiscal_period)
-    group by d.deal
-),
-
-{# line (3): the entity's accumulated CTA in this group up to the disposal
-   period #}
-accumulated_cta as (
-    select
-        d.deal as deal,
-        sum(fx.cta_amount) as cta
-    from {{ ref('gold_fx_revaluation') }} as fx
-    inner join disposals as d
-        on d.consolidation_group = fx.consolidation_group
-        and d.data_area_id = fx.data_area_id
-    where (toUInt16(fx.fiscal_year), toUInt16(fx.fiscal_period)) <= (d.fiscal_year, d.fiscal_period)
-    group by d.deal
-),
-
-{# the chart's equity flag, so the equity accounts are left alone #}
-equity_accounts as (
-    select main_account_id, max(is_equity) as is_equity
-    from {{ ref('silver_main_accounts') }}
-    group by main_account_id
-),
-
-{# line (0): the entity's non-equity balance-sheet position at the disposal
-   period-end, in local currency: the cumulative signed movements up to and
-   including that period. A tuple comparison, never a date or month. #}
-carried_balances as (
-    select
-        d.deal as deal,
-        tb.main_account as main_account,
-        any(tb.account_name) as account_name,
-        sum(toFloat64(tb.period_debit) - toFloat64(tb.period_credit)) as local_balance
-    from {{ ref('gold_trial_balance') }} as tb
-    inner join disposals as d
-        on d.data_area_id = tb.data_area_id
-    left join equity_accounts as ea
-        on ea.main_account_id = tb.main_account
-    where tb.is_balance_sheet = 1
-      and coalesce(ea.is_equity, 0) = 0
-      and (toUInt16(tb.fiscal_year), toUInt16(tb.fiscal_period)) <= (d.fiscal_year, d.fiscal_period)
-    group by d.deal, tb.main_account
-),
-
-derecognised_lines as (
-    select
-        d.deal as deal,
-        d.consolidation_group as consolidation_group,
-        d.data_area_id as data_area_id,
-        d.fiscal_year as fiscal_year,
-        d.fiscal_period as fiscal_period,
-        cb.main_account as main_account,
-        cb.account_name as account_name,
-        -(cb.local_balance * er.entity_rate) as adjustment_amount,
-        d.disposal_date as disposal_date,
-        d.journal_id as journal_id,
-        toUInt16(0) as line_no,
-        'derecognised' as account_role{{ dim_empty_strings(leading=true) }}
-    from carried_balances as cb
-    inner join disposals as d
-        on d.deal = cb.deal
-    inner join disposal_entity_rate as er
-        on er.deal = cb.deal
-    where abs(cb.local_balance * er.entity_rate) > {{ materiality_floor() }}
-),
-
-{# one row per disposal with every fixed figure, joined BEFORE the ARRAY
-   JOIN: ClickHouse reads ARRAY JOIN before JOIN and cannot fan out over
-   joined columns. A figure with no rows to sum joins nothing (0 under
-   join_use_nulls = 0, NULL otherwise), hence the coalesce. #}
-figures as (
-    select
-        d.deal as deal,
-        d.consolidation_group as consolidation_group,
-        d.data_area_id as data_area_id,
-        d.fiscal_year as fiscal_year,
-        d.fiscal_period as fiscal_period,
-        d.disposal_date as disposal_date,
-        d.journal_id as journal_id,
-        d.goodwill_account as goodwill_account,
-        d.fair_value_adjustment_account as fair_value_adjustment_account,
-        d.nci_account as nci_account,
-        coalesce(a.goodwill, 0.0) + coalesce(am.amortised, 0.0) as goodwill_remaining,
-        coalesce(a.fva, 0.0) as fva,
-        coalesce(a.nci, 0.0) as nci,
-        coalesce(c.cta, 0.0) as cta
-    from disposals as d
-    left join acquired as a
-        on a.deal = d.deal
-    left join amortised as am
-        on am.deal = d.deal
-    left join accumulated_cta as c
-        on c.deal = d.deal
-),
-
-fixed_raw as (
-    select
-        deal,
-        consolidation_group,
-        data_area_id,
-        fiscal_year,
-        fiscal_period,
-        disposal_date,
-        journal_id,
-        line_account,
-        line_amount,
-        line_no,
-        account_role,
-        default_name
-    from figures
-    array join
-        [goodwill_account, fair_value_adjustment_account, 'CTA', nci_account] as line_account,
-        [-goodwill_remaining, -fva, -cta, -nci] as line_amount,
-        [toUInt16(101), toUInt16(102), toUInt16(103), toUInt16(104)] as line_no,
-        ['goodwill', 'fva', 'cta', 'nci'] as account_role,
-        ['Goodwill derecognised on disposal', 'Fair value adjustments derecognised on disposal', 'CTA recycled on disposal', 'Non-controlling interest derecognised on disposal'] as default_name
-    where abs(line_amount) > {{ materiality_floor() }}
+        on d.consolidation_group = s.consolidation_group
+        and d.data_area_id = s.data_area_id
+    inner join {{ disposal_window_starts() }} as w
+        on w.deal = d.deal
+    where (s.fiscal_year, s.fiscal_period) <= (d.fiscal_year, d.fiscal_period)
+      and toUInt32(s.fiscal_year) * 1000 + toUInt32(s.fiscal_period) >= w.from_ord
+    group by d.deal, s.main_account, s.line_no, s.account_role
 ),
 
 {# line (5): one line per proceeds row, or the header figure when the
@@ -586,8 +487,37 @@ chart as (
     group by main_account_id
 ),
 
-fixed_and_proceeds_raw as (
-    select * from fixed_raw
+{# lines (0) and (101)-(104), reversed: the journal posts the negative of what is carried. Line (0) keeps the
+   source's account name; the others take the chart's name, or a default when the chart lacks the code.
+   carried_amounts() unions Nullable sources, so carried_amount is Nullable(Float64); the materiality filter below
+   drops a NULL (abs(NULL) > x is NULL), so assumeNotNull keeps adjustment_amount Float64, the type main shipped
+   (aquila-bike live A/B on PR #424: the column had turned Nullable with 0 NULLs). #}
+carried_raw as (
+    select
+        d.deal as deal,
+        d.consolidation_group as consolidation_group,
+        d.data_area_id as data_area_id,
+        d.fiscal_year as fiscal_year,
+        d.fiscal_period as fiscal_period,
+        d.disposal_date as disposal_date,
+        d.journal_id as journal_id,
+        c.main_account as line_account,
+        -assumeNotNull(c.carried_amount) as line_amount,
+        c.line_no as line_no,
+        c.account_role as account_role,
+        multiIf(c.line_no = 0, if(c.source_account_name != '', c.source_account_name, c.main_account),
+                c.line_no = 101, 'Goodwill derecognised on disposal',
+                c.line_no = 102, 'Fair value adjustments derecognised on disposal',
+                c.line_no = 103, 'CTA recycled on disposal',
+                'Non-controlling interest derecognised on disposal') as default_name
+    from carried as c
+    inner join disposals as d
+        on d.deal = c.deal
+    where abs(c.carried_amount) > {{ materiality_floor() }}
+),
+
+carried_and_proceeds_raw as (
+    select * from carried_raw
     union all
     select * from proceeds_raw
 ),
@@ -600,13 +530,13 @@ fixed_lines as (
         l.fiscal_year as fiscal_year,
         l.fiscal_period as fiscal_period,
         l.line_account as main_account,
-        if(ch.account_name != '', ch.account_name, l.default_name) as account_name,
+        if(l.line_no != 0 and ch.account_name != '', ch.account_name, l.default_name) as account_name,
         l.line_amount as adjustment_amount,
         l.disposal_date as disposal_date,
         l.journal_id as journal_id,
         l.line_no as line_no,
         l.account_role as account_role{{ dim_empty_strings(leading=true) }}
-    from fixed_and_proceeds_raw as l
+    from carried_and_proceeds_raw as l
     left join chart as ch
         on ch.main_account_id = l.line_account
 ),
@@ -664,8 +594,6 @@ post_disposal_pnl_lines as (
 ),
 
 other_lines as (
-    select * from derecognised_lines
-    union all
     select * from fixed_lines
     union all
     select * from post_disposal_pnl_lines

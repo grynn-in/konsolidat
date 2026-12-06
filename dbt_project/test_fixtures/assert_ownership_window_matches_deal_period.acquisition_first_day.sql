@@ -5,6 +5,8 @@
 -- gate: expect assert_post_disposal_excluded pass
 -- gate: expect assert_ownership_chain_complete pass
 -- gate: expect assert_acquisition_journal_balances pass
+-- konsolidat#310 K1.2: gold_business_disposal_journal reads gold_nci_attribution_journal through carried_amounts();
+-- named so it exists (empty): epm_gold.gold_nci_attribution_journal.
 -- konsolidat#171 / #252 (PR #345 review, finding 2): an acquisition dated on the FIRST day of a fiscal year that
 -- declares a one-day Opening period. April fiscal years as in .disposal_first_day. ZZG acquires 100% of ZZQ
 -- (USD) on 2025-04-01 for 120 cash, against an acquired balance sheet of receivables 120 / share capital 120.

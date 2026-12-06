@@ -44,7 +44,9 @@
    out_fiscal_year, out_fiscal_period (F), previous_fiscal_year, previous_fiscal_period (the declared period
    before F), method_before, share_before (effective_ownership_pct, 0..1 as ownership_resolution_ctes carries
    it), end_date (the latest end date of a link on E's chain that falls from the previous period's start up to
-   F's end; NULL when none does, e.g. a method change).
+   F's end; NULL when none does, e.g. a method change), exit_kind (below), own_link_ended (1 when E's own link is
+   among those ends; PR #424 re-review round 3, finding 1: end_date is the latest end on the whole chain, so it
+   cannot tell an exit caused by an ancestor's sale from one where E's own link ended first).
 
    A macro returning a subquery, not a model, for the reason declared_periods() is: no node to build or
    order. Used as `from {{ ownership_exits() }} as x`. #}
@@ -114,7 +116,9 @@
                 count() as n_ends,
                 max(o.end_date) as last_end,
                 {# only E's own link is derecognised by E's disposal journal #}
-                max(toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1)) as ended_by_own_disposal
+                max(toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1)) as ended_by_own_disposal,
+                {# PR #424 re-review round 3, finding 1: E's own link (the node of E itself) is among the ends #}
+                max(toUInt8(a.link_data_area_id = c.data_area_id)) as own_link_ended
             from ex_candidates as c
             inner join ex_ancestry as a
                 on a.consolidation_group = c.consolidation_group and a.data_area_id = c.data_area_id
@@ -159,7 +163,9 @@
             {# join_use_nulls=0: a miss reads n_ends = 0 #}
             if(en.n_ends = 0, cast(null as Nullable(Date)), cast(en.last_end as Nullable(Date))) as end_date,
             {# join_use_nulls=0: a miss reads ended_by_own_disposal = 0, so 'bare' #}
-            if(en.ended_by_own_disposal = 1, 'disposal', 'bare') as exit_kind
+            if(en.ended_by_own_disposal = 1, 'disposal', 'bare') as exit_kind,
+            {# join_use_nulls=0: a miss reads 0 #}
+            toUInt8(coalesce(en.own_link_ended, 0)) as own_link_ended
         from ex_candidates as c
         left join ex_ends as en
             on en.consolidation_group = c.consolidation_group and en.data_area_id = c.data_area_id

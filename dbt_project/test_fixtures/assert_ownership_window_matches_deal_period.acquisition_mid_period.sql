@@ -4,6 +4,8 @@
 -- gate: expect assert_ownership_uses_effective_date pass
 -- gate: expect assert_post_disposal_excluded pass
 -- gate: expect assert_ownership_chain_complete pass
+-- konsolidat#310 K1.2: gold_business_disposal_journal reads gold_nci_attribution_journal through carried_amounts();
+-- named so it exists (empty): epm_gold.gold_nci_attribution_journal.
 -- konsolidat#171 / #278 (task 2b): an acquisition dated inside a period is consolidated FROM that period.
 -- ZZG (USD) acquires 100% of ZZA (USD) on 2024-06-15. Calendar FY2024: monthly Regular periods from January,
 -- P13 Closing on 2024-12-31. ZZA uploads P5, P6 and P7 (receivable / revenue of 50, 60 and 70).
