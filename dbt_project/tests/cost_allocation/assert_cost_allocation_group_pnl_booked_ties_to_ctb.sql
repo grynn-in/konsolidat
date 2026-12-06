@@ -28,10 +28,16 @@
 -- Per allocation dimension: the view holds one row set per dimension a run
 -- allocates on, each the whole booked P&L of the slice, so each dimension's
 -- sum is compared to the CTB total on its own, never both added together.
--- Why a Closing-type period is left out: the year-end close rows there carry
--- the close's adjustment in retranslation_amount (konsolidat#259), so the CTB's
--- translated sum of a P&L account is not local x rate in that period; the
--- period type comes from the declared calendar (epm_staging.fiscal_periods).
+-- Closing-type periods are compared too (konsol#757 review M2). The year-end
+-- close rows there carry the close's adjustment in the CTB's
+-- retranslation_amount (konsolidat#259-1: the close moves amounts already
+-- translated and creates no exchange difference), so the CTB's translated
+-- amount is (local + the year's local so far) x rate - the year's translated
+-- so far, not local x rate. The view applies the same formula to its own rows
+-- of the key (close_adjustment), so the close row ties here and the year's
+-- booked P&L through the Closing period nets to 0 in group currency
+-- (assert_cost_allocation_group_pnl_year_end_close_nets_to_zero, the fixture
+-- year_end_close). Nothing is excluded by period type any more.
 -- Within materiality_floor(): Float64 on both sides.
 -- Rows returned are violations: the key, both sums and the difference.
 -- Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
@@ -95,12 +101,6 @@ ctb_side as (
         where d.account_role = 'post_disposal_pnl'
     )
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account
-),
-
-closing_periods as (
-    select toUInt16(fiscal_year) as fiscal_year, toUInt8(fiscal_period) as fiscal_period
-    from {{ source('epm_staging', 'fiscal_periods') }}
-    where period_type = 'Closing'
 )
 
 select
@@ -121,4 +121,3 @@ inner join ctb_side as c
     and c.fiscal_period = m.fiscal_period
     and c.main_account = m.main_account
 where abs(m.model_booked - c.ctb_booked) > {{ materiality_floor() }}
-  and (m.fiscal_year, m.fiscal_period) not in (select fiscal_year, fiscal_period from closing_periods)
