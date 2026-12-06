@@ -1,11 +1,13 @@
 -- gate: build gold_entity_ownership assert_disposal_accounts_declared
--- gate: expect assert_disposal_accounts_declared flag 1
+-- gate: expect assert_disposal_accounts_declared flag 1 field=held_through
 -- konsolidat#310 Q3 B, PR #424 re-review finding 5. Chosen under the 5 Nov 2026 standing rule, NOT Deepak Pai's own
 -- pick: the disposal of an entity held through an ancestor's Business Combination stays refused, by its own row.
 -- ZZRG acquires 80% of the sub-group ZZRT by a Business Combination; ZZRT holds 100% of ZZRU; ZZRG sells ZZRU
 -- (80%, the whole holding). The NCI at acquisition is booked on ZZRT's rows, so disposal line 104 cannot reach the
 -- part that belongs to ZZRU. Before the fix the refusal said 'no Business Combination in this group', which is
 -- wrong here. One row: field held_through, naming ZZRT.
+-- Round 2, finding 2: the expect names field=held_through. On 6f55f00 this deal already flagged 1 row, under
+-- business_combination, and a count alone accepted it.
 -- Inputs named so they exist (empty): epm_staging.consolidation_adjustments, epm_staging.ic_balances,
 -- epm_staging.ic_elimination_rules, epm_staging.intercompany_accounts, epm_staging.historical_equity_rates.
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS nci_measurement String DEFAULT '';
