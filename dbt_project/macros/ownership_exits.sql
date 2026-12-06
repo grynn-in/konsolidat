@@ -1,7 +1,7 @@
 {# konsolidat#335, option A (decided 14 Nov 2026 by Deepak Pai): the exit events of the ownership graph.
 
    An exit event of an entity E from a group G: E was live in G in a declared period and is not live in the next
-   one, F (the first period out), and no full Business Disposal ended it. The event's period P is the period the
+   one, F (the first period out), and no Business Disposal ended it. The event's period P is the period the
    derecognition journal for a bare link end (gold_ownership_exit_journal) posts in; it reverses everything the
    group carried for E through AND including P.
 
@@ -20,7 +20,7 @@
    (declared_periods()), so a link ended on the last day of a year's last Regular period is still live through
    Closing P13, Adjustment P14 and the next year's Opening P0, and F is the next Regular period, while P is the
    year's last Regular period. The window does not drop such a row in those boundary periods as it drops one
-   ended by a full disposal (ended_by_disposal): a successor or a transfer dated on the next day must still see
+   ended by a disposal (ended_by_disposal): a successor or a transfer dated on the next day must still see
    the old row there. A layer-1 row of E in P14 or P0 after such an exit is therefore not reversed; the window
    rule for a bare end on a year's last day is a follow-up. A link ended inside the last Regular period, not on
    its last day, is not held in P14 or P0; P13 (judged as that Regular period) holds it.
@@ -35,8 +35,9 @@
    Not an exit:
      - a successor Ownership Period, or an owner-to-owner transfer: E stays live, the chain is held at F
        (konsol#305-Q1-1, steps stay free);
-     - a link ended by a full Business Disposal of E (ended_by_disposal, ownership_resolution_ctes): the
-       disposal journal derecognises E, line (0). Only E's own link counts; a sub-group's disposal ends E's
+     - a link ended by a Business Disposal of E (ended_by_disposal, ownership_resolution_ctes): the
+       disposal journal derecognises E, line (0). A disposal that keeps a stake counts (konsolidat#310 K2.2):
+       its successor, at method 'none' (out of the consolidation) or 'equity', is not a bare exit. Only E's own link counts; a sub-group's disposal ends E's
        window without a journal for E, so E exits, in the period holding the sub-group's disposal date.
    Out of scope here (a WARN names them, task X8): a step to equity, a share that drops through another path.
 
@@ -50,8 +51,8 @@
 
    A macro returning a subquery, not a model, for the reason declared_periods() is: no node to build or
    order. Used as `from {{ ownership_exits() }} as x`. #}
-{# konsol#552 D2 (Q2 b): include_disposals=false (the default, the actuals) leaves out an exit whose link a full
-   Business Disposal of E ended. include_disposals=true keeps those rows, for the budget, which has no disposal
+{# konsol#552 D2 (Q2 b): include_disposals=false (the default, the actuals) leaves out an exit whose link a
+   Business Disposal of E ended (a stake kept or not, konsolidat#310 K2.2). include_disposals=true keeps those rows, for the budget, which has no disposal
    journal (gold_budget_ownership_exits). The result then carries exit_kind: 'disposal' for such a row, 'bare'
    for every other. Both variants return the column, so a reader selects columns by name. #}
 {% macro ownership_exits(include_disposals=false) %}
