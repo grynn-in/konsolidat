@@ -43,8 +43,10 @@
    One row per event: consolidation_group, data_area_id, fiscal_year, fiscal_period (P, the exit period),
    out_fiscal_year, out_fiscal_period (F), previous_fiscal_year, previous_fiscal_period (the declared period
    before F), method_before, share_before (effective_ownership_pct, 0..1 as ownership_resolution_ctes carries
-   it), end_date (the latest end date of a link on E's chain that falls from the previous period's start up to
-   F's end; NULL when none does, e.g. a method change), cut_date (below).
+   it), end_date (the latest end date of a link on E's chain that falls from the previous period's start up to the
+   day before F starts, for a Regular F, or before F's window end otherwise; NULL when none does, e.g. a method
+   change), cut_date (below). konsolidat#652 re-review, finding 1: the window used to run to F's end, so an end inside
+   F that a successor continued (the exit caused in P by an earlier end) put end_date, and P, on F.
 
    cut_date (konsolidat#652 review, finding 1): the date that drives an amount, the end of the link whose ending
    caused the exit. It is the latest end in the same window that no other Ownership Period on the same node of E's
@@ -55,9 +57,11 @@
    keeps its meaning for the readers that place the exit on the calendar (P above, the goodwill amortisation stop,
    assert_exit_accounts_declared, the derecognition tests' anchor). Example: E's link moves owner to owner on 10 Mar
    (the successor starts 11 Mar) and its method declaration lapses from April: end_date is 10 Mar and P is March,
-   but cut_date is NULL, so March's P&L, all of which the group held, stays whole. Where a causing end and a later
-   continued end both fall in the window, P follows end_date and a cut_date outside P's span cuts nothing: the
-   journals and both ERRORs read cut_date only inside P's span.
+   but cut_date is NULL, so March's P&L, all of which the group held, stays whole. The journals and both ERRORs
+   read cut_date only inside P's span. With the window stopped at a Regular F's start, every end in it falls in the
+   period before F, so a causing end and a later continued end share P: E's link ends 10 Mar (sold), and the
+   sub-group above it moves to a successor on 15 Apr: P is March and the cut 10 Mar, where it used to be P = F = April
+   with nothing cut.
 
    A macro returning a subquery, not a model, for the reason declared_periods() is: no node to build or
    order. Used as `from {{ ownership_exits() }} as x`. #}
@@ -114,10 +118,20 @@
         ),
 
         ex_candidates as (
-            select * from ex_marked where is_live = 0 and prev_live = 1
+            select
+                *,
+                toUInt8((fiscal_year, fiscal_period) in (
+                    select fiscal_year, fiscal_period from {{ declared_periods() }} where period_type = 'Regular'
+                )) as out_is_regular
+            from ex_marked
+            where is_live = 0 and prev_live = 1
         ),
 
-        {# the links of E's chain that ended since the previous period began, one row per (exit, ended row) #}
+        {# the links of E's chain that ended since the previous period began and before F, one row per (exit, ended row).
+           konsolidat#652 re-review, finding 1: for a Regular F the window stops at F's start. A link that ends inside a
+           Regular period keeps E live for that period (macros/ownership_resolution.sql), so an end inside F never caused
+           the exit at F; read up to F's end, a later end that a successor continues in F placed P on F. An Opening,
+           Closing or Adjustment F keeps the bound at its window end (window_end_date), which is already before it. #}
         ex_end_links as (
             select
                 c.consolidation_group as consolidation_group,
@@ -138,7 +152,7 @@
                 and o.owner_group = a.link_owner_group
                 and o.owner_data_area_id = a.link_owner_data_area_id
             where o.end_date >= least(c.prev_start_date, c.prev_date)
-              and o.end_date < c.period_date
+              and o.end_date < if(c.out_is_regular = 1, c.period_start_date, c.period_date)
         ),
 
         {# konsolidat#652 review, finding 1: an end that another Ownership Period on the same node of E's chain picks up
