@@ -488,7 +488,10 @@ chart as (
 ),
 
 {# lines (0) and (101)-(104), reversed: the journal posts the negative of what is carried. Line (0) keeps the
-   source's account name; the others take the chart's name, or a default when the chart lacks the code. #}
+   source's account name; the others take the chart's name, or a default when the chart lacks the code.
+   carried_amounts() unions Nullable sources, so carried_amount is Nullable(Float64); the materiality filter below
+   drops a NULL (abs(NULL) > x is NULL), so assumeNotNull keeps adjustment_amount Float64, the type main shipped
+   (aquila-bike live A/B on PR #424: the column had turned Nullable with 0 NULLs). #}
 carried_raw as (
     select
         d.deal as deal,
@@ -499,7 +502,7 @@ carried_raw as (
         d.disposal_date as disposal_date,
         d.journal_id as journal_id,
         c.main_account as line_account,
-        -c.carried_amount as line_amount,
+        -assumeNotNull(c.carried_amount) as line_amount,
         c.line_no as line_no,
         c.account_role as account_role,
         multiIf(c.line_no = 0, if(c.source_account_name != '', c.source_account_name, c.main_account),
