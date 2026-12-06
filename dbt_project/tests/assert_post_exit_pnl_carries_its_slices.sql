@@ -12,9 +12,9 @@
                   which is blank and is the only other exit line a P&L account can carry
    P&L is gold_consolidated_trial_balance.is_pnl on both sides, the classification the journal reads.
    removed_fraction is re-derived from the sources: the days after the end that cut the exit period P, to P's end,
-   over P's days (P's span is the declared Regular period of epm_staging.fiscal_periods; the cut is the latest link
-   end on E's chain inside P, before P's last day, that no other Ownership Period on the node continues,
-   macros/exit_cause_ends.sql), so the model and this test cannot share a mistake. Only exits of method full or
+   over P's days (the cut is the end that caused the exit, macros/exit_cause_ends.sql; P is the declared Regular
+   period of epm_staging.fiscal_periods that holds it, before its last day, found from the calendar and not read
+   from the model), so the model and this test cannot share a mistake. Only exits of method full or
    proportional, in groups whose root declares 'Pro-rate by days', are judged; the sibling test judges the account
    totals and every other treatment.
 
@@ -36,30 +36,19 @@ with treatment as (
     group by consolidation_group
 ),
 
-periods as (
-    select toUInt16(fiscal_year) as p_year, toUInt16(fiscal_period) as p_period,
-        min(start_date) as period_start, max(end_date) as period_end
-    from {{ source('epm_staging', 'fiscal_periods') }}
-    where period_type = 'Regular'
-    group by p_year, p_period
-),
-
+{# the cut and the period it cuts, re-derived from the sources (macros/exit_cause_ends.sql), not read from the model's P #}
 exit_cuts as (
     select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
-        toUInt16(x.fiscal_year) as fy, toUInt16(x.fiscal_period) as fp,
-        any(pe.period_start) as span_start, any(pe.period_end) as span_end,
-        max(ce.ended_on) as cut_on
+        c.cut_year as fy, c.cut_period as fp,
+        c.span_start as span_start, c.span_end as span_end, c.cut_on as cut_on
     from {{ ref('gold_ownership_exits') }} as x
     inner join treatment as t
         on t.consolidation_group = x.consolidation_group
-    inner join periods as pe
-        on pe.p_year = toUInt16(x.fiscal_year) and pe.p_period = toUInt16(x.fiscal_period)
-    inner join {{ exit_cause_ends_from_sources() }} as ce
-        on ce.g = x.consolidation_group and ce.e = x.data_area_id
+    inner join {{ exit_cuts_from_sources(ref('gold_ownership_exits')) }} as c
+        on c.g = x.consolidation_group and c.e = x.data_area_id
+        and c.out_year = toUInt16(x.out_fiscal_year) and c.out_period = toUInt16(x.out_fiscal_period)
     where t.partial_period_treatment = 'Pro-rate by days'
       and x.method_before in ('full', 'proportional')
-      and ce.ended_on >= pe.period_start and ce.ended_on < pe.period_end
-    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
 ),
 
 exits as (
