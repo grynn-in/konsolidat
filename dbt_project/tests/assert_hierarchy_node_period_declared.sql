@@ -17,7 +17,10 @@
 
    One row per (model, fiscal_year, fiscal_period) that a node model carries and the calendar does not
    declare. Models: gold_tb_at_hierarchy_node, gold_unassigned_hierarchy_members,
-   gold_budget_at_hierarchy_node, gold_variance_at_hierarchy_node.
+   gold_budget_at_hierarchy_node, gold_variance_at_hierarchy_node. NOT gold_cost_allocation_pnl_at_hierarchy_node
+   (domain:allocation, an isolated scope every other build excludes): a ref to it would drop this test from
+   every non-allocation build (konsol#657 review); its copy is
+   tests/cost_allocation/assert_cost_allocation_pnl_node_period_declared.sql, in its own scope.
    Fixtures: dbt_project/test_fixtures/assert_hierarchy_node_period_declared*.sql. #}
 select
     n.model as model,
