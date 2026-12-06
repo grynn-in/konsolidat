@@ -185,9 +185,10 @@ VALUES
   ('BC-ZZG-ZZS-2026-03-15', 4, 'ZZ3000', -100, 0, 'Share capital'),
   ('BC-ZZG-ZZS-2026-03-15', 5, 'ZZ3100', -550, 0, 'Retained earnings at acquisition');
 INSERT INTO epm_staging.business_disposals
-  (name, consolidation_group, disposed_entity, disposal_date, share_disposed_pct, retained_interest_pct, proceeds_currency, total_proceeds, ownership_period)
+  (name, consolidation_group, disposed_entity, disposal_date, share_disposed_pct, retained_interest_pct, proceeds_currency, total_proceeds, ownership_period, retained_interest_method, retained_interest_fair_value, retained_interest_currency)
 VALUES
-  ('BD-ZZG-ZZS-2027-03-15', 'ZZG', 'ZZS', '2027-03-15', 80, 20, 'USD', 9000, 'ZZ-OP-ZZS-1');
+  ('BD-ZZG-ZZS-2027-03-15', 'ZZG', 'ZZS', '2027-03-15', 80, 20, 'USD', 9000, 'ZZ-OP-ZZS-1', 'equity', 2000, 'USD');
+-- konsolidat#310 K2.5: the retained stake declares its method, fair value and currency, as assert_deal_rate_resolved now names a stake with no currency.
 INSERT INTO epm_staging.business_disposal_proceeds
   (parent, idx, component, amount, currency, settlement_date, description)
 VALUES
