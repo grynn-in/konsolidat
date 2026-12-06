@@ -1,14 +1,26 @@
--- The group view's booked P&L is the consolidated trial balance's (konsol#269
+-- The group view's booked P&L is the group's consolidated P&L (konsol#269
 -- option E, final stage). gold_cost_allocation_group_pnl re-reads the CTB's
 -- translation_rate, consolidation_method and ownership_pct for each entity and
 -- period and multiplies the allocated P&L's booked amount by them, so for every
 -- (group, entity, year, period, account) that both tables hold, the view's
--- booked amount summed over the slice's members must equal the CTB's
--- group_amount summed over its dimensions and partners: the same local amount
--- at the same rate times the same share (1.0 for full, the operator's share for
--- proportional). This pins the rate and the share at once, on real rows: a
--- view that picked the closing rate for an average account, or 100% for a
--- joint operation, fails here.
+-- booked amount summed over the slice's members must equal what the group
+-- reports for the account: the CTB's group_amount summed over its dimensions
+-- and partners, plus the deal journals' pro-rating lines of the period (the
+-- same local amount at the same rate times the same share, 1.0 for full and
+-- the operator's share for proportional, times the fraction of the period the
+-- group held the entity). This pins the rate, the share and the fraction at
+-- once, on real rows: a view that picked the closing rate for an average
+-- account, 100% for a joint operation, or the whole period for an entity sold
+-- on the 20th, fails here.
+-- The pro-rating lines (konsol#757 review M1): under 'Pro-rate by days' the
+-- consolidation removes the P&L of the days the group did not hold the entity
+-- downstream of the CTB, in gold_acquisition_adjustments (adjustment_type
+-- pnl_proration) and gold_business_disposal_journal (line 105, account_role
+-- post_disposal_pnl), and gold_fully_consolidated_tb carries CTB + journals.
+-- The view applies the same fraction (period_fraction, read from the journals'
+-- deal dates), so its booked amount ties to CTB + lines, never to the CTB's
+-- whole-period amount. Outside a deal period both journals hold no line and
+-- the sum is the CTB's group_amount.
 -- Where both exist: an account the CTB does not hold for the entity and period
 -- (a declared allocation account no trial balance row ever touched) has nothing
 -- to tie to and takes the entity-period rate by its declared fx_method
@@ -37,15 +49,51 @@ with model_side as (
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, allocation_dimension, main_account
 ),
 
+-- the group's figure for the account: the CTB's group_amount plus the deal
+-- journals' pro-rating lines of the period (UNION ALL + GROUP BY, never a
+-- LEFT JOIN: join_use_nulls=0 would fill a missing side with 0 silently)
 ctb_side as (
     select
-        c.consolidation_group as consolidation_group,
-        c.data_area_id as data_area_id,
-        toUInt16(c.fiscal_year) as fiscal_year,
-        toUInt8(c.fiscal_period) as fiscal_period,
-        c.main_account as main_account,
-        sum(c.group_amount) as ctb_booked
-    from {{ ref('gold_consolidated_trial_balance') }} as c
+        consolidation_group,
+        data_area_id,
+        fiscal_year,
+        fiscal_period,
+        main_account,
+        sum(amount) as ctb_booked
+    from (
+        select
+            c.consolidation_group as consolidation_group,
+            c.data_area_id as data_area_id,
+            toUInt16(c.fiscal_year) as fiscal_year,
+            toUInt8(c.fiscal_period) as fiscal_period,
+            c.main_account as main_account,
+            c.group_amount as amount
+        from {{ ref('gold_consolidated_trial_balance') }} as c
+
+        union all
+
+        select
+            a.consolidation_group as consolidation_group,
+            a.data_area_id as data_area_id,
+            toUInt16(a.fiscal_year) as fiscal_year,
+            toUInt8(a.fiscal_period) as fiscal_period,
+            a.main_account as main_account,
+            a.adjustment_amount as amount
+        from {{ ref('gold_acquisition_adjustments') }} as a
+        where a.adjustment_type = 'pnl_proration'
+
+        union all
+
+        select
+            d.consolidation_group as consolidation_group,
+            d.data_area_id as data_area_id,
+            toUInt16(d.fiscal_year) as fiscal_year,
+            toUInt8(d.fiscal_period) as fiscal_period,
+            d.main_account as main_account,
+            d.adjustment_amount as amount
+        from {{ ref('gold_business_disposal_journal') }} as d
+        where d.account_role = 'post_disposal_pnl'
+    )
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account
 ),
 
