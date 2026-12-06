@@ -44,6 +44,18 @@
 --   disposal of a partly owned subsidiary with no Business Combination in this group is not implemented: its opening NCI is a topside line that the disposal journal cannot derecognise yet (konsolidat#310)
 -- Deriving the topside NCI and its CTA is a separate step. assert_nci_derecognised_on_disposal (ERROR) is the
 -- post-condition. Fixture: .legacy_partly_owned.must_flag (partly_owned_full_sale without its Business Combination).
+-- Refused by name (PR #424 re-review finding 5; standing rule, NOT Deepak Pai's own pick): a partly owned entity with no
+-- Business Combination of its own but held through an ANCESTOR's (the group bought the sub-group S, S holds E). Field
+-- held_through, value the ancestor(s):
+--   held through <ancestor>'s Business Combination; a disposal of an indirectly held entity is not supported yet: ...
+-- It replaces the business_combination row for that case, whose "owned before the first trial balance" reading is
+-- wrong there. Fixture: .held_through_parent.must_flag.
+-- Refused by name (PR #424 re-review finding 2; standing rule, NOT Deepak Pai's own pick): another Business Disposal
+-- of (G, E) in the same period as this disposal, or a Business Combination of (G, E) dated after it in that period.
+-- The journals bound their windows by whole periods, so two holdings inside one period cannot be told apart. Field
+-- same_period_event, value the documents. Fixture: .same_period_reacquisition.must_flag (sold 10 Mar, bought back
+-- 20 Mar, sold again in June). The previous-disposal branch of the legacy refusal: .reacquired_after_disposal (passes)
+-- and .reacquired_without_combination.must_flag (PR #424 re-review finding 3).
 -- Also refused by name (konsol#117 pair 3, row K3): a disposal of an interest in a joint operation, i.e. the entity's
 -- ownership_periods (the row covering the disposal date) or its latest gold_entity_ownership row at or before the disposal period say 'proportional'. One more
 -- row, field consolidation_method (so a joint operation held below 100% shows both rows):
@@ -160,6 +172,86 @@ deal_combination as (
     group by bd.name
 ),
 
+-- PR #424 re-review finding 5 (chosen under the 5 Nov 2026 standing rule, NOT Deepak Pai's own pick): an entity held
+-- through an ANCESTOR's Business Combination in this group (the group bought the sub-group S, and S holds E). The
+-- ancestors are E's chain in consolidation_ancestry (link_data_area_id other than E). Such a disposal stays refused,
+-- but by its own row (field held_through), not as a legacy subsidiary: the NCI at acquisition sits on the ancestor's
+-- rows, which line 104 does not read.
+deal_ancestor_combination as (
+    select
+        bd.name as deal,
+        arrayStringConcat(arraySort(groupUniqArray(bc.acquired_entity)), ', ') as ancestors
+    from {{ source('epm_staging', 'business_disposals') }} as bd
+    inner join {{ source('epm_staging', 'consolidation_ancestry') }} as a
+        on a.consolidation_group = bd.consolidation_group
+        and a.data_area_id = bd.disposed_entity
+    inner join {{ source('epm_staging', 'business_combinations') }} as bc
+        on bc.consolidation_group = bd.consolidation_group
+        and bc.acquired_entity = a.link_data_area_id
+    where a.link_data_area_id != bd.disposed_entity
+      and a.link_data_area_id != ''
+      and bc.acquisition_date <= bd.disposal_date
+    group by bd.name
+),
+
+-- PR #424 re-review finding 2 (chosen under the 5 Nov 2026 standing rule, NOT Deepak Pai's own pick): another
+-- derecognition or a re-acquisition of (G, E) in the SAME period as this disposal. The disposal and exit journals
+-- bound what they reverse by whole periods (disposal_window_starts(): from the period after the previous disposal),
+-- so inside one period they cannot tell the holdings apart: a holding bought back after this disposal in its own
+-- period is never read by the next disposal, and its NCI at acquisition would stay on nci_account. Refused by name on
+-- this disposal: another Business Disposal of (G, E) in the same period (either order), or a Business Combination of
+-- (G, E) dated after this disposal in the same period. ord = fiscal_year x 1000 + fiscal_period, the Regular period
+-- holding the date (deal_period_holds(), lowest tuple), as the journal finds it.
+deal_ord as (
+    select
+        bd.name as deal,
+        any(bd.consolidation_group) as consolidation_group,
+        any(bd.disposed_entity) as disposed_entity,
+        any(bd.disposal_date) as disposal_date,
+        min(toUInt32(fp.fiscal_year) * 1000 + toUInt32(fp.fiscal_period)) as ord
+    from {{ source('epm_staging', 'business_disposals') }} as bd
+    cross join {{ source('epm_staging', 'fiscal_periods') }} as fp
+    where {{ deal_period_holds('fp', 'bd.disposal_date') }}
+    group by bd.name
+),
+
+combination_ord as (
+    select
+        bc.name as combination,
+        any(bc.consolidation_group) as consolidation_group,
+        any(bc.acquired_entity) as acquired_entity,
+        any(bc.acquisition_date) as acquisition_date,
+        min(toUInt32(fp.fiscal_year) * 1000 + toUInt32(fp.fiscal_period)) as ord
+    from {{ source('epm_staging', 'business_combinations') }} as bc
+    cross join {{ source('epm_staging', 'fiscal_periods') }} as fp
+    where {{ deal_period_holds('fp', 'bc.acquisition_date') }}
+    group by bc.name
+),
+
+same_period_events as (
+    select deal, arrayStringConcat(arraySort(groupUniqArray(event)), '; ') as events
+    from (
+        select d.deal as deal, concat('Business Disposal ', o.deal, ' on ', toString(o.disposal_date)) as event
+        from deal_ord as d
+        inner join deal_ord as o
+            on o.consolidation_group = d.consolidation_group
+            and o.disposed_entity = d.disposed_entity
+            and o.ord = d.ord
+        where o.deal != d.deal
+
+        union all
+
+        select d.deal as deal, concat('Business Combination ', c.combination, ' on ', toString(c.acquisition_date)) as event
+        from deal_ord as d
+        inner join combination_ord as c
+            on c.consolidation_group = d.consolidation_group
+            and c.acquired_entity = d.disposed_entity
+            and c.ord = d.ord
+        where c.acquisition_date > d.disposal_date
+    )
+    group by deal
+),
+
 deals_base as (
     select
         bd.name as deal,
@@ -173,7 +265,9 @@ deals_base as (
         -- no ownership row: taken as held at 100%, so a share below 100 is still refused
         if(dh.deal = '', 100.0, dh.holding_pct) as holding_pct,
         toUInt8(dh.holding_method = 'proportional' or dj.is_joint_operation = 1) as is_joint_operation,
-        toUInt8(ifNull(dc.has_combination, 0) = 1) as has_combination
+        toUInt8(ifNull(dc.has_combination, 0) = 1) as has_combination,
+        ifNull(da.ancestors, '') as combination_ancestors,
+        ifNull(se.events, '') as same_period_events
     from {{ source('epm_staging', 'business_disposals') }} as bd
     left join deal_period as dp
         on dp.deal = bd.name
@@ -183,6 +277,10 @@ deals_base as (
         on dj.deal = bd.name
     left join deal_combination as dc
         on dc.deal = bd.name
+    left join deal_ancestor_combination as da
+        on da.deal = bd.name
+    left join same_period_events as se
+        on se.deal = bd.name
 ),
 
 chart as (
@@ -209,7 +307,12 @@ deals as (
         d.holding_pct as holding_pct,
         d.is_joint_operation as is_joint_operation,
         d.has_combination as has_combination,
-        toUInt8(d.holding_pct < 100.0 - 0.000001 and d.has_combination = 0) as is_partly_owned_legacy,
+        toUInt8(d.holding_pct < 100.0 - 0.000001 and d.has_combination = 0
+                and d.combination_ancestors = '') as is_partly_owned_legacy,
+        toUInt8(d.holding_pct < 100.0 - 0.000001 and d.has_combination = 0
+                and d.combination_ancestors != '') as is_held_through,
+        d.combination_ancestors as combination_ancestors,
+        d.same_period_events as same_period_events,
         toUInt8(d.holding_pct < 100.0 - 0.000001
                 and d.n_periods > 0
                 and d.disposal_date < d.period_end
@@ -243,14 +346,17 @@ checks as (
         ['root_row', 'disposal_period',
          'disposal_gain_loss_account', 'disposal_proceeds_account',
          'goodwill_account', 'fair_value_adjustment_account', 'nci_account',
-         'share_disposed_pct', 'partial_period_treatment', 'consolidation_method', 'business_combination'] as field,
+         'share_disposed_pct', 'partial_period_treatment', 'consolidation_method', 'business_combination',
+         'held_through', 'same_period_event'] as field,
         [if(has_root = 1, 'declared', ''), if(n_periods > 0, 'declared', ''),
          disposal_gain_loss_account, disposal_proceeds_account,
          goodwill_account, fair_value_adjustment_account, nci_account,
          concat(toString(share_disposed_pct), ' disposed of a holding of ', toString(round(holding_pct, 4)), ', ', toString(retained_interest_pct), ' retained'),
          partial_period_treatment,
          if(is_joint_operation = 1, 'proportional', 'not proportional'),
-         if(has_combination = 1, 'declared', 'none in this group for the holding sold')] as value,
+         if(has_combination = 1, 'declared', 'none in this group for the holding sold'),
+         combination_ancestors,
+         same_period_events] as value,
         [toUInt8(1), toUInt8(1),
          has_root, has_root,
          has_root, has_root,
@@ -258,16 +364,18 @@ checks as (
          is_refused,
          is_partly_owned_prorated,
          is_joint_operation,
-         is_partly_owned_legacy] as required,
+         is_partly_owned_legacy,
+         is_held_through,
+         toUInt8(same_period_events != '')] as required,
         [0, 0,
          1, 1,
          1, 1, 1,
-         0, 0, 0, 0] as is_account,
+         0, 0, 0, 0, 0, 0] as is_account,
         -- the partly-owned / partial-disposal refusal (row J12): the value is present, the disposal is still refused
         [0, 0,
          0, 0,
          0, 0, 0,
-         1, 1, 1, 1] as is_refusal
+         1, 1, 1, 1, 1, 1] as is_refusal
 ),
 
 judged as (
@@ -282,6 +390,8 @@ judged as (
             c.required = 0, '',
             c.is_refusal = 1 and c.field = 'consolidation_method', 'disposal of an interest in a joint operation (consolidation_method proportional) is not implemented: end the Ownership Period instead',
             c.is_refusal = 1 and c.field = 'business_combination', 'disposal of a partly owned subsidiary with no Business Combination in this group is not implemented: its opening NCI is a topside line that the disposal journal cannot derecognise yet (konsolidat#310)',
+            c.is_refusal = 1 and c.field = 'held_through', concat('held through ', c.value, '''s Business Combination; a disposal of an indirectly held entity is not supported yet: the NCI at acquisition is booked on ', c.value, '''s rows, which the disposal journal does not read (konsolidat#310)'),
+            c.is_refusal = 1 and c.field = 'same_period_event', concat(c.value, ' falls in the same period as this disposal: the disposal and exit journals count in whole periods, so they cannot tell two holdings of one entity apart inside one period, and the later derecognition would miss the NCI of the holding re-acquired there; date it in another period (konsolidat#310)'),
             c.is_refusal = 1 and c.field = 'partial_period_treatment', 'disposal of a partly owned subsidiary mid-period under Pro-rate by days is not implemented until konsolidat#347: the NCI attribution ignores pro-rating',
             c.is_refusal = 1, 'a partial disposal or a retained interest is not implemented: only the sale of the group''s whole holding is (konsolidat#310)',
             c.value = '', 'missing',
