@@ -38,6 +38,7 @@ on:
       - 'tests/test_cost_allocation_ddl.py'
       - 'tests/test_fixture_only_tests.py'
       - 'tests/test_fixture_gate_shard.py'
+      - 'tests/test_fixture_gate_where.py'
       - 'clickhouse/raw-schema.sql'
       - 'scripts/tb_only_first_build.py'
       - 'scripts/ci_full_build.py'
@@ -84,6 +85,7 @@ on:
       - 'tests/test_cost_allocation_ddl.py'
       - 'tests/test_fixture_only_tests.py'
       - 'tests/test_fixture_gate_shard.py'
+      - 'tests/test_fixture_gate_where.py'
       - 'clickhouse/raw-schema.sql'
       - 'scripts/tb_only_first_build.py'
       - 'scripts/ci_full_build.py'
@@ -208,6 +210,10 @@ jobs:
         run: python -m unittest -v tests.test_consolidation_core_thread_cap
       - name: fixture gate fails a refused seed per fixture
         run: python -m unittest -v tests.test_fixture_gate_seed_errors
+      # PR #424 re-review round 2, finding 2: `expect <test> flag <N> <column>=<value>`
+      # judges which rows flag, not only how many.
+      - name: fixture gate judges a flagged column value
+        run: python -m unittest -v tests.test_fixture_gate_where
       # konsolidat#199: the TB submission control table's DDL is konsol's,
       # including amount_basis, and the CI fixture claims its batch by name.
       - name: raw submission control DDL and CI claim
