@@ -1,4 +1,4 @@
--- gate: build gold_entity_ownership assert_disposal_accounts_declared
+-- gate: build gold_entity_ownership gold_ownership_exits assert_disposal_accounts_declared
 -- gate: expect assert_disposal_accounts_declared flag 1
 -- konsolidat#310 Q3 B, PR #424 re-review finding 2. Chosen under the 5 Nov 2026 standing rule (no silent fallback),
 -- NOT Deepak Pai's own pick: a re-acquisition or a second disposal of (G, E) in the same period as a disposal of

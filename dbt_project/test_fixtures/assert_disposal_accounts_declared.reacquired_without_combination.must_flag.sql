@@ -1,4 +1,4 @@
--- gate: build gold_entity_ownership assert_disposal_accounts_declared
+-- gate: build gold_entity_ownership gold_ownership_exits assert_disposal_accounts_declared
 -- gate: expect assert_disposal_accounts_declared flag 1
 -- konsolidat#310 Q3 B, PR #424 re-review finding 3: .reacquired_after_disposal without BC2. ZZRQ, 70% full in ZZRG:
 -- its only Business Combination (2026-01-01) is dated before the first disposal (BD1, 2026-02-28), so the holding

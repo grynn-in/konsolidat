@@ -1,4 +1,4 @@
--- gate: build gold_entity_ownership assert_disposal_accounts_declared
+-- gate: build gold_entity_ownership gold_ownership_exits assert_disposal_accounts_declared
 -- gate: expect assert_disposal_accounts_declared flag 1 field=held_through
 -- konsolidat#310 Q3 B, PR #424 re-review finding 5. Chosen under the 5 Nov 2026 standing rule, NOT Deepak Pai's own
 -- pick: the disposal of an entity held through an ancestor's Business Combination stays refused, by its own row.

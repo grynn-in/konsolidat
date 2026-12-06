@@ -4,7 +4,8 @@
 -- this test stops the build and names it. One row per exit event and field: group, entity, exit period, field,
 -- the value found, and why it is not acceptable. It mirrors assert_disposal_accounts_declared, whose rule it reuses.
 -- Fixtures: test_fixtures/assert_exit_accounts_declared.must_flag.sql (4 rows), .declared.sql (passes), .legacy_partly_owned.must_flag.sql (1 row), .zero_balance.sql
--- (passes), .flagged_without_disposal.must_flag.sql (1 row), .held_through_own_link_end.must_flag.sql (1 row), .ancestor_sold.sql (passes).
+-- (passes), .flagged_without_disposal.must_flag.sql (1 row), .held_through_own_link_end.must_flag.sql (1 row),
+-- .own_link_end_then_ancestor_sold.must_flag.sql (1 row), .ancestor_sold.sql (passes).
 --
 -- Exit events come from macros/ownership_exits() (X1): E live in G the previous declared period, not live in P,
 -- not ended by its own full Business Disposal. Read from gold_ownership_exits, the macro materialised once (task
@@ -41,10 +42,12 @@
 --                             passes)
 --   held_through              refused: as business_combination, but an ancestor of E has a Business Combination in G
 --                             (the group bought the sub-group that holds E); named with its own message. Not refused
---                             (PR #424 re-review round 2, finding 1) when a full Business Disposal of that ancestor in
---                             G, dated on the exit's date or in its period, caused the exit: the group sold the
---                             sub-group and E left with it. Fixtures .held_through_own_link_end.must_flag (E's own link
---                             ends, S keeps E: 1 row) and .ancestor_sold (S sold: passes)
+--                             (PR #424 re-review rounds 2 and 3, finding 1) when E's own link did not end and a full
+--                             Business Disposal of that ancestor in G, in E's stint and on or before the exit's date,
+--                             took E out: the group sold the sub-group and E left with it. Fixtures
+--                             .held_through_own_link_end.must_flag (E's own link ends, S keeps E: 1 row),
+--                             .own_link_end_then_ancestor_sold.must_flag (E's own link ends, S sold later in the period:
+--                             1 row) and .ancestor_sold (S sold: passes)
 -- A declared account must be a Published posting leaf of the chart: the same rule as
 -- assert_disposal_accounts_declared, membership in silver_main_accounts (status 'Published', is_group = 0,
 -- main_account_id != '').
@@ -182,7 +185,8 @@ exit_dates as (
         x.fiscal_period as fiscal_period,
         x.method_before as method_before,
         x.share_before as share_before,
-        ifNull(x.end_date, pe.period_end) as exit_date
+        ifNull(x.end_date, pe.period_end) as exit_date,
+        x.own_link_ended as own_link_ended
     from {{ ref('gold_ownership_exits') }} as x
     inner join (
         select toUInt16(fiscal_year) as fiscal_year, toUInt16(fiscal_period) as fiscal_period, max(end_date) as period_end
@@ -237,38 +241,31 @@ exit_combination as (
     group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
 ),
 
-{# PR #424 re-review round 2, finding 1 (standing rule, NOT Deepak Pai's own pick): an ancestor whose full Business
-   Disposal in this group (retained interest 0) caused the exit is not a holding-through cause. The group sold the
-   sub-group S and E left with it: S's disposal journal reverses the NCI at acquisition (line 104) and E's exit journal
-   reverses E's NCI attribution. Caused = the disposal is dated on the exit's date (ownership_exits' end_date: the
-   end of the ancestor's link) or falls in the exit's period P (deal_period_holds(), lowest tuple, as ownership_exits
-   and the disposal journal date it). The refusal stays when E's own link ends and S keeps E. #}
-exit_disposal_periods as (
-    select
-        bd.consolidation_group as consolidation_group,
-        bd.disposed_entity as disposed_entity,
-        bd.disposal_date as disposal_date,
-        min((toUInt16(fp.fiscal_year), toUInt16(fp.fiscal_period))) as disposal_period
-    from {{ source('epm_staging', 'business_disposals') }} as bd
-    cross join {{ source('epm_staging', 'fiscal_periods') }} as fp
-    where toFloat64(bd.retained_interest_pct) <= 0.0
-      and {{ deal_period_holds('fp', 'bd.disposal_date') }}
-    group by bd.name, bd.consolidation_group, bd.disposed_entity, bd.disposal_date
-),
-
+{# PR #424 re-review round 2, finding 1, narrowed in round 3, finding 1 (standing rule, NOT Deepak Pai's own pick): an
+   ancestor whose full Business Disposal in this group (retained interest 0) took E out is not a holding-through cause.
+   The group sold the sub-group S and E left with it: S's disposal reverses the NCI at acquisition (line 104) and E's
+   exit journal reverses E's NCI attribution. Only when E's OWN link did not end (own_link_ended = 0, ownership_exits):
+   end_date is the latest end on E's whole chain, so a date or period match also cleared S when E's own link ended
+   first and S was sold later in the period. The disposal is in E's stint (after its latest earlier derecognition,
+   exit_stint_start) and on or before the exit's date. The refusal stays when E's own link ends, S sold or not. #}
 exit_ancestor_disposed as (
     select
         x.consolidation_group as consolidation_group,
         x.data_area_id as data_area_id,
         x.fiscal_year as fiscal_year,
         x.fiscal_period as fiscal_period,
-        d.disposed_entity as ancestor
+        bd.disposed_entity as ancestor
     from exit_dates as x
-    inner join exit_disposal_periods as d
-        on d.consolidation_group = x.consolidation_group
-    where d.disposed_entity != x.data_area_id
-      and (d.disposal_date = x.exit_date
-           or d.disposal_period = (toUInt16(x.fiscal_year), toUInt16(x.fiscal_period)))
+    inner join exit_stint_start as st
+        on st.consolidation_group = x.consolidation_group and st.data_area_id = x.data_area_id
+        and st.fiscal_year = x.fiscal_year and st.fiscal_period = x.fiscal_period
+    inner join {{ source('epm_staging', 'business_disposals') }} as bd
+        on bd.consolidation_group = x.consolidation_group
+    where x.own_link_ended = 0
+      and toFloat64(bd.retained_interest_pct) <= 0.0
+      and bd.disposed_entity != x.data_area_id
+      and bd.disposal_date <= x.exit_date
+      and bd.disposal_date > st.stint_start
 ),
 
 exit_ancestor_combination as (

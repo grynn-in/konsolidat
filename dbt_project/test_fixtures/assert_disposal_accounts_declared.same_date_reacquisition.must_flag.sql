@@ -1,4 +1,4 @@
--- gate: build gold_entity_ownership assert_disposal_accounts_declared
+-- gate: build gold_entity_ownership gold_ownership_exits assert_disposal_accounts_declared
 -- gate: expect assert_disposal_accounts_declared flag 1 field=same_period_event
 -- konsolidat#310 Q3 B, PR #424 re-review round 2, finding 3. Chosen under the 5 Nov 2026 standing rule (no silent
 -- fallback), NOT Deepak Pai's own pick: a re-acquisition dated ON the disposal date is a same-period event too.

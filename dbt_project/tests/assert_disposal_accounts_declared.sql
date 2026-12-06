@@ -57,7 +57,8 @@
 -- The journals bound their windows by whole periods, so two holdings inside one period cannot be told apart. Field
 -- same_period_event, value the documents. Fixtures: .same_period_reacquisition.must_flag (sold 10 Mar, bought back
 -- 20 Mar, sold again in June) and .same_date_reacquisition.must_flag (bought back on the sale date, no second
--- sale). The previous-disposal branch of the legacy refusal: .reacquired_after_disposal (passes)
+-- sale). A bare exit ends a stint as a disposal does (round 3, finding 2): .reacquired_after_bare_exit (BC1, a bare
+-- exit, then BC2 and the disposal on one day) passes. The previous-disposal branch of the legacy refusal: .reacquired_after_disposal (passes)
 -- and .reacquired_without_combination.must_flag (PR #424 re-review finding 3).
 -- Also refused by name (konsol#117 pair 3, row K3): a disposal of an interest in a joint operation, i.e. the entity's
 -- ownership_periods (the row covering the disposal date) or its latest gold_entity_ownership row at or before the disposal period say 'proportional'. One more
@@ -232,9 +233,31 @@ combination_ord as (
     group by bc.name
 ),
 
+{# PR #424 re-review round 3, finding 2: a bare exit of (G, E) ends a stint too, as exit_stint_start in
+   assert_exit_accounts_declared reads it: the exit's date is its end_date, or the end of its period P when no end
+   date caused it. The latest such date before this disposal; none reads 1970-01-01 (ifNull, either join_use_nulls). #}
+previous_exit as (
+    select
+        bd.name as deal,
+        max(ifNull(x.end_date, pe.period_end)) as previous_exit_date
+    from {{ source('epm_staging', 'business_disposals') }} as bd
+    inner join {{ ref('gold_ownership_exits') }} as x
+        on x.consolidation_group = bd.consolidation_group
+        and x.data_area_id = bd.disposed_entity
+    inner join (
+        select toUInt16(fiscal_year) as fiscal_year, toUInt16(fiscal_period) as fiscal_period, max(end_date) as period_end
+        from {{ source('epm_staging', 'fiscal_periods') }}
+        group by fiscal_year, fiscal_period
+    ) as pe
+        on pe.fiscal_year = toUInt16(x.fiscal_year) and pe.fiscal_period = toUInt16(x.fiscal_period)
+    where ifNull(x.end_date, pe.period_end) < bd.disposal_date
+    group by bd.name
+),
+
 {# PR #424 re-review round 2, finding 3: the acquisition of the holding this disposal sells (the earliest Business
-   Combination of (G, E) after the previous disposal and on or before this one) is not a re-acquisition, so a
-   re-acquisition dated ON the disposal date is caught (>=) without naming it. join_use_nulls = 0: a miss reads ''. #}
+   Combination of (G, E) after the stint began and on or before this disposal) is not a re-acquisition, so a
+   re-acquisition dated ON the disposal date is caught (>=) without naming it. The stint begins after the later of
+   the previous disposal and the previous bare exit (round 3, finding 2). join_use_nulls = 0: a miss reads ''. #}
 stint_acquisition as (
     select
         bd.name as deal,
@@ -245,8 +268,11 @@ stint_acquisition as (
         and bc.acquired_entity = bd.disposed_entity
     left join previous_disposal as pd
         on pd.deal = bd.name
+    left join previous_exit as px
+        on px.deal = bd.name
     where bc.acquisition_date <= bd.disposal_date
-      and bc.acquisition_date > ifNull(pd.previous_disposal_date, toDate('1970-01-01'))
+      and bc.acquisition_date > greatest(ifNull(pd.previous_disposal_date, toDate('1970-01-01')),
+                                         ifNull(px.previous_exit_date, toDate('1970-01-01')))
     group by bd.name
 ),
 

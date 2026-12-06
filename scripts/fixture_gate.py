@@ -174,6 +174,10 @@ def spec(path):
                 if parts[1] != "flag" or not m:
                     raise SystemExit(f"{name}: bad directive `gate: expect {arg}`; "
                                      "write `expect <test> flag <N> <column>=<value>`")
+                if parts[0] in s["where"]:
+                    # One filter per test: a second used to overwrite the first silently (round 3, finding 3 b).
+                    raise SystemExit(f"{name}: a second `<column>=<value>` for {parts[0]}; "
+                                     "one test takes one filter")
                 s["where"][parts[0]] = m.groups()
             s["expect"].append((parts[0], parts[1], int(parts[2]) if len(parts) >= 3 else None))
         elif key == "refuse":
@@ -460,7 +464,12 @@ def where_problems(s, results, compiled, count_rows):
         if not sql:
             problems.append(f"{test}: no compiled SQL in run_results.json to check {column}={value}")
             continue
-        hits = count_rows(sql, column, value)
+        try:
+            hits = count_rows(sql, column, value)
+        except Exception as e:  # e.g. the test returns no such column: this fixture fails, the shard goes on
+            first = str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__
+            problems.append(f"{test}: could not count {column}={value} in its output: {first}")
+            continue
         if hits != n:
             problems.append(f"{test} must flag exactly {n} with {column}={value}, got {hits} of {got[2]}")
     return problems

@@ -162,6 +162,8 @@ models:
       - name: method_before
       - name: share_before
       - name: end_date
+      - name: own_link_ended
+        description: "1 when E's own link is among the ends that caused the exit (PR #424 re-review round 3, finding 1)."
       - name: exit_kind
         description: "'bare' or 'disposal'."
 

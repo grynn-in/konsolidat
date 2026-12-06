@@ -1,4 +1,4 @@
--- gate: build gold_entity_ownership assert_disposal_accounts_declared
+-- gate: build gold_entity_ownership gold_ownership_exits assert_disposal_accounts_declared
 -- gate: expect assert_disposal_accounts_declared pass
 -- konsolidat#310 Q3 B, PR #424 re-review finding 3: the previous-disposal branch of the legacy refusal (field
 -- business_combination). ZZRP, 70% full in ZZRG: BC1 on 2026-01-01, sold (BD1) on 2026-02-28, bought back by a
