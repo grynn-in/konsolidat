@@ -18,6 +18,9 @@
 --   holding 1 sold in P2, re-acquired in P4, sold again in P5) and .reentry_after_exit (ZZRX: holding 1 ended bare in
 --   P2): the P5 journal reverses holding 2 only, line 0 ZZ1100 -1,820 | ZZ2100 +780, 101 -700, 103 +40, 111 +1,900,
 --   199 -200 (each fixture's header works it out). Without the lower bound both flagged 5 lines.
+-- PR #424 re-review finding 1: .reentry_after_year_end_exit (ZZRY: holding 1 ended bare on 31 Dec, a P14 row while
+--   still held) bounds the disposal from the exit's period P + 1, not its first period out F, so the P14 row the exit
+--   journal left is reversed too: line 0 ZZ1100 -1,200 | ZZ2100 +400, 111 +900, 199 -100.
 -- PR #424 review finding 4: .acquired_mid_history (ZZRM) is a subsidiary acquired mid-history by a Business
 --   Combination (opening balances, goodwill amortised, FVA) and sold 100%: line 0 is the IFRS carrying amount at the
 --   disposal date and the gain is IFRS 10.B98's (header).
@@ -79,6 +82,20 @@ with expected as (
         union all select 'ZZRG', 'ZZRX', 2026, 5, 199, 'ZZ4950', -200
     )
     where 'ZZRX' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+    union all
+
+    -- reentry_after_year_end_exit (ZZRY): holding 1 ended on a year's last day, so its FY2025 P14 row is still
+    -- carried after the exit journal; the P3 disposal reverses it with holding 2
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRY' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(3) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1200) as amount
+        union all select 'ZZRG', 'ZZRY', 2026, 3, 0, 'ZZ2100', 400
+        union all select 'ZZRG', 'ZZRY', 2026, 3, 111, 'ZZ1000', 900
+        union all select 'ZZRG', 'ZZRY', 2026, 3, 199, 'ZZ4950', -100
+    )
+    where 'ZZRY' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
     union all
 
     -- acquired_mid_history (ZZRM): opening balances, goodwill net of amortisation, FVA
