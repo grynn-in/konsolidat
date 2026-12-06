@@ -369,8 +369,9 @@ jobs:
     # Sharded 3 ways on 17 Nov 2026 (CI-1), timeout back to 45 min. Why: #358
     # had 293 fixtures and the serial job ran 73.5 min against a 75 min limit
     # and was cancelled. Each shard prepares its own throwaway ClickHouse
-    # (service container per matrix job) and runs every third fixture by sorted
-    # path (scripts/fixture_gate.py --shard K/N). Matrix jobs are named
+    # (service container per matrix job) and runs every Nth fixture by sorted
+    # path, N the number of shards (4 since 5 Dec 2026; scripts/fixture_gate.py
+    # --shard K/N). Matrix jobs are named
     # "test fixtures make their tests pass or flag (1)" .. "(4)".
     # History: 45 min until 11 Nov 2026; 75 min then, because #345 took the
     # fixtures from 153 to 186 and main was cancelled at 45 min twice (~14 s
