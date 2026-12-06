@@ -28,6 +28,16 @@
 --   103 for a foreign subsidiary acquired mid-history whose rate moves after the acquisition. Each is short by
 --   OB x (C(disposal) - C(acquisition)) = 80 because the core does not re-translate the acquired opening balance;
 --   the gain is right. When the core is fixed, these two lines change here and line 199 does not.
+-- konsolidat#310 K2.3 (Q3 B; Deepak Pai, 5 Dec 2026): a disposal that keeps a stake posts the full derecognition
+--   (lines 0, 101-104 as for a full sale) and books the stake kept at fair value on the root's
+--   retained_interest_account, line 106, for method 'equity' and 'none' alike; line 199 absorbs it.
+--   .retained_equity (ZZRA, fixture A): 100% held, 70% sold for 840, 30% kept at 360. Line 0 ZZ1100 -1,250 |
+--     ZZ2100 +250, 103 CTA +50, 106 ZZ3600 +360, 111 ZZ1000 +840, 199 ZZ4950 -250.
+--   .retained_none (ZZRA, method 'none'): the same lines on the same account.
+--   .retained_partly_owned (ZZRC, fixture C): 70% held, NCI 300, 40% sold for 480, 30% kept at 288 EUR x 1.25 = 360.
+--     Line 0 -1,250 | +250, 103 CTA +35, 104 ZZ3400 +300, 106 ZZ3600 +360, 111 ZZ1000 +480, 199 ZZ4950 -175.
+--   Sign convention as fixture B: Dr positive, a gain is a negative line 199. On the base every line of the three
+--   flagged: the journal posted nothing for a disposal that keeps a stake.
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
 -- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only the groups and entities in the expected table are judged, and each
@@ -127,6 +137,37 @@ with expected as (
         union all select 'ZZRG', 'ZZRF', 2026, 5, 199, 'ZZ4950', -181
     )
     where 'ZZRF' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    -- retained_equity / retained_none (ZZRA, fixture A): 100% held, 70% sold, 30% kept at fair value 360 (line 106)
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRA' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1250) as amount
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 0, 'ZZ2100', 250
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 103, 'CTA', 50
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 106, 'ZZ3600', 360
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 111, 'ZZ1000', 840
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 199, 'ZZ4950', -250
+    )
+    where 'ZZRA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    -- retained_partly_owned (ZZRC, fixture C): 70% held, 40% sold, 30% kept at 288 EUR x 1.25 = 360 (line 106)
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRC' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1250) as amount
+        union all select 'ZZRG', 'ZZRC', 2026, 2, 0, 'ZZ2100', 250
+        union all select 'ZZRG', 'ZZRC', 2026, 2, 103, 'CTA', 35
+        union all select 'ZZRG', 'ZZRC', 2026, 2, 104, 'ZZ3400', 300
+        union all select 'ZZRG', 'ZZRC', 2026, 2, 106, 'ZZ3600', 360
+        union all select 'ZZRG', 'ZZRC', 2026, 2, 111, 'ZZ1000', 480
+        union all select 'ZZRG', 'ZZRC', 2026, 2, 199, 'ZZ4950', -175
+    )
+    where 'ZZRC' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
 
 ),
 
