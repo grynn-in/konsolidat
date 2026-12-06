@@ -1,0 +1,163 @@
+-- konsolidat#310 Q3 B (decided 22 Nov 2026 by Deepak Pai; build questions 5 Dec 2026): one rule for what the group
+-- carries for an entity (macro carried_amounts()), read by gold_ownership_exit_journal and
+-- gold_business_disposal_journal. assert_disposal_journal_balances proves a disposal journal sums to zero; it does
+-- not prove WHICH lines it posts. This test pins each line of the disposal journal to a hand value, by
+-- (group, entity, year, period, line_no, account, amount).
+-- Severity ERROR: a wrong disposal line is a wrong gain or loss and a wrong consolidated balance sheet.
+-- Fixture: test_fixtures/assert_disposal_hand_table.sql (must pass), .must_flag.sql (flags 2).
+--   Fixture B (task list tasks-retained-310.md): ZZRB, held 70% full by ZZRG and sold in full (70%) for 840 on
+--   2026-02-28 (FY2026 P2). Hand values (group currency USD; the fixture's header works them out):
+--     line 0   ZZ1100 -1,250 | ZZ2100 +250       net assets 1,000 derecognised
+--     line 103 CTA +35                            the group's 70% of the CTA of -50 (IAS 21.48B); the
+--                                                 minority's 15 leaves inside the NCI
+--     line 104 ZZ3400 +300                        the cumulative NCI: 270 at acquisition + 30 attributed
+--                                                 (IFRS 10.B98(a)(ii))
+--     line 111 ZZ1000 +840                        proceeds
+--     line 199 ZZ4950 -175                        gain 175 = 840 - (1,000 - 300) + 35
+-- PR #424 review finding 1: a disposal reverses only the CURRENT holding. Fixtures .reentry_after_disposal (ZZRE:
+--   holding 1 sold in P2, re-acquired in P4, sold again in P5) and .reentry_after_exit (ZZRX: holding 1 ended bare in
+--   P2): the P5 journal reverses holding 2 only, line 0 ZZ1100 -1,820 | ZZ2100 +780, 101 -700, 103 +40, 111 +1,900,
+--   199 -200 (each fixture's header works it out). Without the lower bound both flagged 5 lines.
+-- PR #424 re-review finding 1: .reentry_after_year_end_exit (ZZRY: holding 1 ended bare on 31 Dec, a P14 row while
+--   still held) bounds the disposal from the exit's period P + 1, not its first period out F, so the P14 row the exit
+--   journal left is reversed too: line 0 ZZ1100 -1,200 | ZZ2100 +400, 111 +900, 199 -100.
+-- PR #424 review finding 4: .acquired_mid_history (ZZRM) is a subsidiary acquired mid-history by a Business
+--   Combination (opening balances, goodwill amortised, FVA) and sold 100%: line 0 is the IFRS carrying amount at the
+--   disposal date and the gain is IFRS 10.B98's (header).
+-- PR #424 review finding 3 (X25, konsolidat#371): .opening_balance_rate_change (ZZRF) pins the CURRENT lines 0 and
+--   103 for a foreign subsidiary acquired mid-history whose rate moves after the acquisition. Each is short by
+--   OB x (C(disposal) - C(acquisition)) = 80 because the core does not re-translate the acquired opening balance;
+--   the gain is right. When the core is fixed, these two lines change here and line 199 does not.
+-- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
+-- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
+-- wrong amount. No EXCEPT (konsolidat#361). Only the groups and entities in the expected table are judged, and each
+-- fixture's block applies only where its entity has a Business Disposal, so other fixtures and sites are unaffected.
+{{ config(severity='error') }}
+
+with expected as (
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRB' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1250) as amount
+        union all select 'ZZRG', 'ZZRB', 2026, 2, 0, 'ZZ2100', 250
+        union all select 'ZZRG', 'ZZRB', 2026, 2, 103, 'CTA', 35
+        union all select 'ZZRG', 'ZZRB', 2026, 2, 104, 'ZZ3400', 300
+        union all select 'ZZRG', 'ZZRB', 2026, 2, 111, 'ZZ1000', 840
+        union all select 'ZZRG', 'ZZRB', 2026, 2, 199, 'ZZ4950', -175
+    )
+    where 'ZZRB' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    -- reentry_after_disposal (ZZRE): BD1 in P2 takes holding 1 out; BD2 in P5 reverses holding 2 only
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRE' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1375) as amount
+        union all select 'ZZRG', 'ZZRE', 2026, 2, 0, 'ZZ2100', 375
+        union all select 'ZZRG', 'ZZRE', 2026, 2, 101, 'ZZ1800', -540
+        union all select 'ZZRG', 'ZZRE', 2026, 2, 103, 'CTA', 40
+        union all select 'ZZRG', 'ZZRE', 2026, 2, 111, 'ZZ1000', 1600
+        union all select 'ZZRG', 'ZZRE', 2026, 2, 199, 'ZZ4950', -100
+        union all select 'ZZRG', 'ZZRE', 2026, 5, 0, 'ZZ1100', -1820
+        union all select 'ZZRG', 'ZZRE', 2026, 5, 0, 'ZZ2100', 780
+        union all select 'ZZRG', 'ZZRE', 2026, 5, 101, 'ZZ1800', -700
+        union all select 'ZZRG', 'ZZRE', 2026, 5, 103, 'CTA', 40
+        union all select 'ZZRG', 'ZZRE', 2026, 5, 111, 'ZZ1000', 1900
+        union all select 'ZZRG', 'ZZRE', 2026, 5, 199, 'ZZ4950', -200
+    )
+    where 'ZZRE' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    -- reentry_after_exit (ZZRX): holding 1 ended bare (the exit journal's), BD2 in P5 reverses holding 2 only
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRX' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(5) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1820) as amount
+        union all select 'ZZRG', 'ZZRX', 2026, 5, 0, 'ZZ2100', 780
+        union all select 'ZZRG', 'ZZRX', 2026, 5, 101, 'ZZ1800', -700
+        union all select 'ZZRG', 'ZZRX', 2026, 5, 103, 'CTA', 40
+        union all select 'ZZRG', 'ZZRX', 2026, 5, 111, 'ZZ1000', 1900
+        union all select 'ZZRG', 'ZZRX', 2026, 5, 199, 'ZZ4950', -200
+    )
+    where 'ZZRX' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+    union all
+
+    -- reentry_after_year_end_exit (ZZRY): holding 1 ended on a year's last day, so its FY2025 P14 row is still
+    -- carried after the exit journal; the P3 disposal reverses it with holding 2
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRY' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(3) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1200) as amount
+        union all select 'ZZRG', 'ZZRY', 2026, 3, 0, 'ZZ2100', 400
+        union all select 'ZZRG', 'ZZRY', 2026, 3, 111, 'ZZ1000', 900
+        union all select 'ZZRG', 'ZZRY', 2026, 3, 199, 'ZZ4950', -100
+    )
+    where 'ZZRY' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    -- acquired_mid_history (ZZRM): opening balances, goodwill net of amortisation, FVA
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRM' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(5) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-996) as amount
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 0, 'ZZ1420', -480
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 0, 'ZZ2100', 360
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 101, 'ZZ1800', -1000
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 102, 'ZZ1900', -300
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 111, 'ZZ1000', 2700
+        union all select 'ZZRG', 'ZZRM', 2026, 5, 199, 'ZZ4950', -284
+    )
+    where 'ZZRM' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    -- opening_balance_rate_change (ZZRF): the CURRENT values under X25; lines 0 and 103 are each 80 short of the
+    -- correct ones (ZZ1100 -1,079, ZZ1420 -520, ZZ2100 +390, CTA +90), and the gain is right
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRF' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(5) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1009) as amount
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 0, 'ZZ1420', -480
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 0, 'ZZ2100', 360
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 103, 'CTA', 10
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 111, 'ZZ1000', 1300
+        union all select 'ZZRG', 'ZZRF', 2026, 5, 199, 'ZZ4950', -181
+    )
+    where 'ZZRF' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+),
+
+actual as (
+    select consolidation_group, data_area_id, toUInt16(fiscal_year) as fiscal_year,
+           toUInt16(fiscal_period) as fiscal_period, toUInt16(line_no) as line_no,
+           toString(main_account) as main_account, toFloat64(adjustment_amount) as amount
+    from {{ ref('gold_business_disposal_journal') }}
+    where consolidation_group in (select consolidation_group from expected)
+      and data_area_id in (select data_area_id from expected)
+),
+
+tagged as (
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account, amount,
+           toInt8(1) as tag
+    from expected
+
+    union all
+
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account, amount,
+           toInt8(-1) as tag
+    from actual
+)
+
+select
+    consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account,
+    sumIf(amount, tag = 1) as expected_amount,
+    sumIf(amount, tag = -1) as actual_amount,
+    sum(tag) as net_rows
+from tagged
+group by consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account
+having sum(tag) != 0
+    or abs(sumIf(amount, tag = 1) - sumIf(amount, tag = -1)) > {{ materiality_floor() }}
+order by consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account

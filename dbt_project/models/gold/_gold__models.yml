@@ -164,6 +164,8 @@ models:
       - name: end_date
       - name: cut_date
         description: "The end of the link whose ending caused the exit, the date line 105 cuts on; NULL where no link end caused it (konsolidat#652 review, finding 1)."
+      - name: own_link_ended
+        description: "1 when E's own link is among the link ends end_date reads (same window), whether or not that end caused the exit (PR #424 re-review round 3, finding 1)."
       - name: exit_kind
         description: "'bare' or 'disposal'."
 

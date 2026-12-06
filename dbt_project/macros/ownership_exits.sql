@@ -45,7 +45,12 @@
    before F), method_before, share_before (effective_ownership_pct, 0..1 as ownership_resolution_ctes carries
    it), end_date (the latest end date of a link on E's chain that falls from the previous period's start up to the
    day before F starts, for a Regular F, or before F's window end otherwise; NULL when none does, e.g. a method
-   change), cut_date (below). konsolidat#652 re-review, finding 1: the window used to run to F's end, so an end inside
+   change), cut_date (below), exit_kind (below), own_link_ended (1 when E's own link is among the ends end_date reads,
+   over the same window; PR #424 re-review round 3, finding 1: end_date is the latest end on the whole chain, so it
+   cannot tell an exit caused by an ancestor's sale from one where E's own link ended first). own_link_ended counts
+   E's own link whether or not its end caused the exit (an end a successor continues counts too): it only stops
+   assert_exit_accounts_declared clearing a held-through ancestor, so it errs toward refusing, never toward a silent
+   pass. konsolidat#652 re-review, finding 1: the window used to run to F's end, so an end inside
    F that a successor continued (the exit caused in P by an earlier end) put end_date, and P, on F.
 
    cut_date (konsolidat#652 review, finding 1): the date that drives an amount, the end of the link whose ending
@@ -145,7 +150,9 @@
                 a.path_id as path_id,
                 assumeNotNull(o.end_date) as link_end,
                 {# only E's own link is derecognised by E's disposal journal #}
-                toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1) as own_disposal
+                toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1) as own_disposal,
+                {# PR #424 re-review round 3, finding 1: this row is E's own link (the node of E itself) #}
+                toUInt8(a.link_data_area_id = c.data_area_id) as own_link
             from ex_candidates as c
             inner join ex_ancestry as a
                 on a.consolidation_group = c.consolidation_group and a.data_area_id = c.data_area_id
@@ -206,7 +213,10 @@
                 fiscal_period,
                 count() as n_ends,
                 max(link_end) as last_end,
-                max(own_disposal) as ended_by_own_disposal
+                max(own_disposal) as ended_by_own_disposal,
+                {# PR #424 re-review round 3, finding 1, over #652's narrowed window: plain max, not only causing ends,
+                   so a doubt refuses (assert_exit_accounts_declared) rather than passes #}
+                max(own_link) as own_link_ended
             from ex_end_marks
             group by consolidation_group, data_area_id, fiscal_year, fiscal_period
         ),
@@ -264,7 +274,9 @@
             {# join_use_nulls=0: a miss reads has_cut = 0, so no cut #}
             if(cu.has_cut = 1, cast(cu.cut_end as Nullable(Date)), cast(null as Nullable(Date))) as cut_date,
             {# join_use_nulls=0: a miss reads ended_by_own_disposal = 0, so 'bare' #}
-            if(en.ended_by_own_disposal = 1, 'disposal', 'bare') as exit_kind
+            if(en.ended_by_own_disposal = 1, 'disposal', 'bare') as exit_kind,
+            {# join_use_nulls=0: a miss reads 0 #}
+            toUInt8(coalesce(en.own_link_ended, 0)) as own_link_ended
         from ex_candidates as c
         left join ex_ends as en
             on en.consolidation_group = c.consolidation_group and en.data_area_id = c.data_area_id
