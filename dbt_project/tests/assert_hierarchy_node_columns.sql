@@ -6,6 +6,9 @@
    select by its plain name. One row per model with no column named
    hierarchy_dimension. #}
 
+{# The allocated P&L rollup (domain:allocation, an isolated scope every other build excludes) is NOT
+   listed here: a ref to it would drop this test from every non-allocation build (konsol#657 review).
+   tests/cost_allocation/assert_cost_allocation_pnl_node_columns.sql is its copy, in its own scope. #}
 {% set node_models = ['gold_variance_at_hierarchy_node', 'gold_tb_at_hierarchy_node', 'gold_budget_at_hierarchy_node'] %}
 {# the refs below sit behind `execute`, so declare them for the DAG #}
 -- depends_on: {{ ref('gold_variance_at_hierarchy_node') }}

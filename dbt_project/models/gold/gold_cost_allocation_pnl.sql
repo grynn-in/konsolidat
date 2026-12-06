@@ -43,16 +43,27 @@
 -- as stage A's Booked column): a frozen run whose sender has since moved shows
 -- after != 0 at the sender, and assert_cost_allocation_frozen_drift names it.
 --
--- Currency is the scenario trial balance's for the slice's entity, stamped on
--- every row of the slice, the rows with no trial balance line included (a
--- receiver on an account it books nothing on). The warehouse keeps one currency
--- per entity (assert_scenario_tb_currency_declared, assert_budget_currency_is_
--- entity_currency); max() over the slice picks that one, and '' is what a slice
--- with no trial balance rows gets.
+-- Currency is the entity's declared functional currency (silver_entity_currencies,
+-- the one answer for the books an entity keeps, konsol#110), stamped on every row
+-- of the slice, the rows with no trial balance line included (a receiver on an
+-- account it books nothing on, or a slice with no trial balance row at all: a run
+-- frozen at approval whose period's trial balance has since gone). It is the
+-- source the consolidation chain and gold_scenario_trial_balance's GL branch
+-- read; the group view (konsol#269 option E) translates each entity's allocated
+-- P&L from it. It is never taken from the trial balance rows (konsol#754: max()
+-- over the slice gave '' to a slice with no rows, and that blank counted as a
+-- second currency). LEFT JOIN: an entity with no declared currency keeps its rows
+-- with currency '' (join_use_nulls=0 fills the default), and
+-- assert_cost_allocation_pnl_currency_declared (error) names every such slice;
+-- intake refuses an Entity without a Functional Currency (konsol#328), so live
+-- this is a pin. That the trial balance IS in the entity's currency is the
+-- intake rule (the TB declares its currency); on this side
+-- assert_cost_allocation_pnl_tb_currency_is_entity_currency (error) names a
+-- slice whose trial balance says otherwise, rather than this model picking one.
 --
--- UNION ALL + GROUP BY, not a LEFT JOIN: join_use_nulls=0 would fill the side a
--- key lacks with 0 silently, which is the right value here but must be built
--- openly. Decimal(38,16) throughout: booked is the trial balance's Decimal(38,4)
+-- UNION ALL + GROUP BY for the amounts, not a LEFT JOIN: join_use_nulls=0 would
+-- fill the side a key lacks with 0 silently, which is the right value here but
+-- must be built openly. Decimal(38,16) throughout: booked is the trial balance's Decimal(38,4)
 -- rescaled, allocated the lines' Decimal(38,16), so after is exact.
 with lines as (
     select
@@ -119,7 +130,6 @@ booked as (
         r.allocation_dimension as allocation_dimension,
         {{ cost_allocation_member_expr('tb') }} as member,
         tb.main_account as main_account,
-        tb.currency as currency,
         toDecimal128(tb.amount, 16) as booked
     from slices as r
     inner join {{ ref('gold_scenario_trial_balance') }} as tb
@@ -131,18 +141,6 @@ booked as (
        or (r.scenario_id, r.data_area_id, r.fiscal_year, r.fiscal_period, r.allocation_dimension, tb.main_account)
           in (select scenario_id, data_area_id, fiscal_year, fiscal_period, allocation_dimension, main_account
               from line_accounts)
-),
-
--- One currency per slice: the trial balance's; '' for a slice with no trial
--- balance row (the UNION keeps every slice, so the join below is lossless).
-slice_currency as (
-    select scenario_id, data_area_id, fiscal_year, fiscal_period, max(currency) as currency
-    from (
-        select scenario_id, data_area_id, fiscal_year, fiscal_period, '' as currency from slices
-        union all
-        select scenario_id, data_area_id, fiscal_year, fiscal_period, currency from booked
-    )
-    group by scenario_id, data_area_id, fiscal_year, fiscal_period
 ),
 
 parts as (
@@ -179,14 +177,13 @@ select
     s.allocation_dimension as allocation_dimension,
     s.member as member,
     s.main_account as main_account,
-    c.currency as currency,
+    -- the entity's declared currency; '' when the entity declares none
+    -- (join_use_nulls=0), named by assert_cost_allocation_pnl_currency_declared
+    ec.accounting_currency as currency,
     s.booked_total as booked,
     s.allocated_total as allocated,
     toDecimal128(s.booked_total + s.allocated_total, 16) as after,
     s.runs as runs
 from summed as s
-inner join slice_currency as c
-    on c.scenario_id = s.scenario_id
-    and c.data_area_id = s.data_area_id
-    and c.fiscal_year = s.fiscal_year
-    and c.fiscal_period = s.fiscal_period
+left join {{ ref('silver_entity_currencies') }} as ec
+    on ec.data_area_id = s.data_area_id

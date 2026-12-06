@@ -467,7 +467,7 @@ models:
         description: "A P&L account of the slice's trial balance (silver_main_accounts.is_pnl), or any account the slice's lines touch"
       - name: currency
         data_type: String
-        description: "The scenario trial balance's currency for the entity, on every row of the slice (the rows with no trial balance line included); '' when the slice has no trial balance row"
+        description: "The entity's declared functional currency (silver_entity_currencies, konsol#110), on every row of the slice, the rows with no trial balance line included; never read from the trial balance (konsol#754). '' only when the entity declares none, which assert_cost_allocation_pnl_currency_declared names"
       - name: booked
         data_type: Decimal(38, 16)
         description: "gold_scenario_trial_balance.amount summed onto the member and account; today's trial balance, for a Freeze at Approval run too. Debit-positive, as the trial balance"
@@ -522,6 +522,143 @@ models:
         description: "gold_cost_allocation_pnl.allocated, Decimal(38, 16); named after konsol's Measure"
       - name: after_amount
         description: "gold_cost_allocation_pnl.after, Decimal(38, 16); named after konsol's Measure"
+
+  - name: gold_cost_allocation_group_pnl
+    description: >
+      The allocated P&L by department at group level (konsol#269 option E, final stage;
+      option A under the standing rule, 5 Dec 2026): one row per consolidation group,
+      scenario, entity, year, period, allocation dimension, member and account, the
+      entity's allocated P&L (gold_cost_allocation_pnl) translated into the group's
+      currency at the rate, and carried at the share, that gold_consolidated_trial_balance
+      already applies to the entity and period. Rate, method and share are read back from
+      the CTB's rows (translation_rate per account, else the entity-period Average or
+      Closing rate by the account's declared fx_method; group_share 1.0 for full, the
+      operator's share for proportional), never recomputed from the rate tables. Two
+      things the CTB does not carry are applied as the consolidation applies them
+      (konsol#757 review): in a deal period pro-rated 'by days' the fraction of the period
+      the group held the entity (period_fraction, from the deal journals' lines), and in a
+      Closing period the year-end close (close_adjustment, the core's rule of
+      konsolidat#259-1), so booked ties to CTB + journals in every period and a member's
+      booked P&L nets to 0 through the close. Only entities the CTB line-consolidates have
+      rows: equity, none, an unresolved chain and a period outside the ownership window
+      are listed by assert_cost_allocation_group_pnl_excluded_named, and an entity the
+      ownership consolidates but the CTB lacks is named by
+      assert_cost_allocation_group_pnl_entity_resolved. The actual scenario only. One row
+      set per group that consolidates the entity, as the CTB fans out. Beside `member` the
+      table carries one Nullable(String) column per budget dimension (the member on its own
+      dimension, NULL elsewhere), so the contract is not enforced; the fixed columns below
+      are pinned by the tests. Read by the Group Allocated Profit and Loss report and the
+      allocated_group_pnl Dataset. Domain allocation, an isolated scope.
+    columns:
+      - name: consolidation_group
+        description: "The group the CTB consolidates the entity into; one row set per ancestor group"
+        tests:
+          - not_null
+      - name: scenario_id
+        description: "The actual scenario's id (scenario_definitions, type actual, active)"
+        tests:
+          - not_null
+      - name: data_area_id
+        description: "The entity"
+        tests:
+          - not_null
+      - name: fiscal_year
+        description: "UInt16, as gold_cost_allocation_pnl"
+      - name: fiscal_period
+        description: "UInt8, as gold_cost_allocation_pnl"
+      - name: allocation_dimension
+        description: "The dimension the slice's runs allocate on; the dimension column of that name carries the member"
+      - name: member
+        description: "The member on that dimension; '' = Unassigned (konsol#111)"
+      - name: main_account
+        description: "As gold_cost_allocation_pnl"
+      - name: currency
+        description: "The entity's declared currency, as gold_cost_allocation_pnl"
+      - name: group_currency
+        description: "The group's reporting currency, the CTB's reporting_currency"
+      - name: consolidation_method
+        description: "The CTB's method for the entity and period: 'full' or 'proportional' (the others have no row)"
+      - name: ownership_pct
+        description: "The CTB's effective ownership share for the entity and period, a fraction"
+      - name: group_share
+        description: "The factor the CTB applies to group_amount: 1.0 for full (IFRS 10.B86), ownership_pct for proportional (IFRS 11.20)"
+      - name: period_fraction
+        description: "Float64, the share of the period the group held the entity: 1.0 everywhere except a deal period the consolidation pro-rates 'by days', where it is 1 - partial_period_removed_fraction() over the deal date gold_acquisition_adjustments (pnl_proration) or gold_business_disposal_journal (post_disposal_pnl) carries and the period's declared span; one value per (group, entity, period), applied to every account"
+      - name: translation_rate
+        description: "The rate applied: the CTB's translation_rate for the account (rate_source 'account'), else the entity-period Average or Closing rate by the account's declared fx_method ('entity_period')"
+      - name: rate_source
+        description: "'account' or 'entity_period'; a historical-rate account with no CTB row is not translated and is named by assert_cost_allocation_group_pnl_entity_resolved"
+      - name: close_adjustment
+        description: "Float64, 0 except on a P&L account's row in a Closing-type period: the year's booked_local so far x translation_rate - the year's (booked_local x rate) so far over the same key, the core's year-end close rule (konsolidat#259-1), so the key's booked P&L nets to 0 through the close and the row ties to the CTB's close row"
+      - name: booked_local
+        description: "gold_cost_allocation_pnl.booked, Decimal(38, 16), entity currency"
+      - name: allocated_local
+        description: "gold_cost_allocation_pnl.allocated, Decimal(38, 16), entity currency"
+      - name: after_local
+        description: "gold_cost_allocation_pnl.after, Decimal(38, 16), entity currency"
+      - name: booked_amount
+        description: "(booked_local x translation_rate + close_adjustment) x group_share x period_fraction, Float64, group currency; ties per account to the CTB's group_amount plus the deal journals' pro-rating lines (assert_cost_allocation_group_pnl_booked_ties_to_ctb); named after konsol's Measure"
+      - name: allocated_amount
+        description: "allocated_local x translation_rate x group_share x period_fraction, Float64, group currency; sums to 0 per (group, scenario, period, dimension) within materiality_floor() (assert_cost_allocation_group_pnl_conserved); named after konsol's Measure"
+      - name: after_amount
+        description: "booked_amount + allocated_amount, Float64, group currency; named after konsol's Measure"
+      - name: runs
+        description: "Array(String), as gold_cost_allocation_pnl"
+
+  - name: gold_cost_allocation_pnl_at_hierarchy_node
+    description: >
+      The allocated P&L rolled up to reporting hierarchy nodes (konsol#657 option A, decided
+      5 Dec 2026 under the standing rule). konsol's `allocated_pnl` hierarchy read reads it
+      as the budget read reads gold_budget_at_hierarchy_node: one row per (hierarchy, node,
+      scenario, entity, year, period, account, currency), the tree resolved per period
+      end_date through gold_reporting_hierarchy_closure and the leaf tranches. A fact row
+      (gold_cost_allocation_pnl, member != '') joins the leaf closure only where the
+      hierarchy's dimension IS the row's allocation_dimension, so a slice allocated on
+      another dimension never lands on a node even when it shares a member code. Currency
+      and scenario_id are in the grain, so currencies and scenarios never sum (konsol
+      refuses a blank scenario_id). One Nullable(String) column per budget dimension, as the
+      fact view: '' on the hierarchy's own axis at a node, NULL elsewhere; none with zero
+      budget dimensions. assert_cost_allocation_pnl_node_ties_to_fact (error) holds every
+      leaf to the fact on all three amounts; assert_cost_allocation_pnl_node_group_as_of pins
+      a group node to the tree as it stood in the period; assert_cost_allocation_pnl_member_not_in_tree
+      (warn) names the allocation members the default tree does not hold. The dimension
+      columns are the site's, so this contract is not enforced. Domain allocation, an
+      isolated scope every other build excludes: rebuilt with the fact when a Cost Allocation
+      Run is approved, and requested by a Reporting Hierarchy publish when the site has an
+      approved run, so the rollup follows the tree (konsol#657 review).
+    columns:
+      - name: hierarchy_name
+        description: "Reporting hierarchy, as gold_reporting_hierarchy_closure"
+      - name: hierarchy_dimension
+        description: "The hierarchy's dimension; equals allocation_dimension by the join"
+      - name: hierarchy_member_code
+        description: "The node (ancestor_member_code of the closure); a leaf is its own node"
+      - name: hierarchy_member_label
+        description: "The node's label as it stood in the period"
+      - name: hierarchy_level
+        description: "UInt8, the node's level"
+      - name: hierarchy_is_group
+        description: "UInt8, 1 for a group node; the tie-out test reads the leaves (0)"
+      - name: scenario_id
+        description: "As gold_cost_allocation_pnl; the read must name one"
+      - name: data_area_id
+        description: "The entity, as gold_cost_allocation_pnl"
+      - name: fiscal_year
+        description: "UInt16, as gold_cost_allocation_pnl"
+      - name: fiscal_period
+        description: "UInt8, as gold_cost_allocation_pnl"
+      - name: main_account
+        description: "As gold_cost_allocation_pnl"
+      - name: currency
+        description: "As gold_cost_allocation_pnl; in the grain, so two currencies never sum at a node"
+      - name: allocation_dimension
+        description: "The dimension the slice's runs allocate on; equals hierarchy_dimension"
+      - name: booked_amount
+        description: "sum(gold_cost_allocation_pnl.booked) over the node's leaves, Decimal(38, 16)"
+      - name: allocated_amount
+        description: "sum(gold_cost_allocation_pnl.allocated) over the node's leaves, Decimal(38, 16)"
+      - name: after_amount
+        description: "sum(gold_cost_allocation_pnl.after) over the node's leaves, Decimal(38, 16)"
 
   - name: gold_cost_allocation_absorption
     description: >
