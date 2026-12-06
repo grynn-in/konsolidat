@@ -85,9 +85,9 @@ INSERT INTO epm_staging.ownership_periods
 VALUES
   ('ZZXG', 'ZZXD', '2020-01-01', '2024-08-15', 100, 'full', 'ZZXG', '', 1, '2024-08-15');
 INSERT INTO epm_gold.consolidation_groups
-  (consolidation_group, data_area_id, entity_name, reporting_currency, nci_account, exit_gain_loss_account)
+  (consolidation_group, data_area_id, entity_name, reporting_currency, nci_account, exit_gain_loss_account, partial_period_treatment)
 VALUES
-  ('ZZXG', '', 'ZZ Exit Group', 'USD', '', 'ZZ4950');
+  ('ZZXG', '', 'ZZ Exit Group', 'USD', '', 'ZZ4950', 'Whole period');
 -- konsol#348 S4-Q7 (a): the one Rate Set flagged Is Actuals. The consolidation reads rates of
 -- this set only, and its guard refuses a build with zero or two flagged sets.
 INSERT INTO epm_staging.rate_sets
