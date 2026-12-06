@@ -594,6 +594,61 @@ models:
       - name: runs
         description: "Array(String), as gold_cost_allocation_pnl"
 
+  - name: gold_cost_allocation_pnl_at_hierarchy_node
+    description: >
+      The allocated P&L rolled up to reporting hierarchy nodes (konsol#657 option A, decided
+      5 Dec 2026 under the standing rule). konsol's `allocated_pnl` hierarchy read reads it
+      as the budget read reads gold_budget_at_hierarchy_node: one row per (hierarchy, node,
+      scenario, entity, year, period, account, currency), the tree resolved per period
+      end_date through gold_reporting_hierarchy_closure and the leaf tranches. A fact row
+      (gold_cost_allocation_pnl, member != '') joins the leaf closure only where the
+      hierarchy's dimension IS the row's allocation_dimension, so a slice allocated on
+      another dimension never lands on a node even when it shares a member code. Currency
+      and scenario_id are in the grain, so currencies and scenarios never sum (konsol
+      refuses a blank scenario_id). One Nullable(String) column per budget dimension, as the
+      fact view: '' on the hierarchy's own axis at a node, NULL elsewhere; none with zero
+      budget dimensions. assert_cost_allocation_pnl_node_ties_to_fact (error) holds every
+      leaf to the fact on all three amounts; assert_cost_allocation_pnl_node_group_as_of pins
+      a group node to the tree as it stood in the period; assert_cost_allocation_pnl_member_not_in_tree
+      (warn) names the allocation members the default tree does not hold. The dimension
+      columns are the site's, so this contract is not enforced. Domain allocation, an
+      isolated scope every other build excludes: rebuilt with the fact when a Cost Allocation
+      Run is approved, and requested by a Reporting Hierarchy publish when the site has an
+      approved run, so the rollup follows the tree (konsol#657 review).
+    columns:
+      - name: hierarchy_name
+        description: "Reporting hierarchy, as gold_reporting_hierarchy_closure"
+      - name: hierarchy_dimension
+        description: "The hierarchy's dimension; equals allocation_dimension by the join"
+      - name: hierarchy_member_code
+        description: "The node (ancestor_member_code of the closure); a leaf is its own node"
+      - name: hierarchy_member_label
+        description: "The node's label as it stood in the period"
+      - name: hierarchy_level
+        description: "UInt8, the node's level"
+      - name: hierarchy_is_group
+        description: "UInt8, 1 for a group node; the tie-out test reads the leaves (0)"
+      - name: scenario_id
+        description: "As gold_cost_allocation_pnl; the read must name one"
+      - name: data_area_id
+        description: "The entity, as gold_cost_allocation_pnl"
+      - name: fiscal_year
+        description: "UInt16, as gold_cost_allocation_pnl"
+      - name: fiscal_period
+        description: "UInt8, as gold_cost_allocation_pnl"
+      - name: main_account
+        description: "As gold_cost_allocation_pnl"
+      - name: currency
+        description: "As gold_cost_allocation_pnl; in the grain, so two currencies never sum at a node"
+      - name: allocation_dimension
+        description: "The dimension the slice's runs allocate on; equals hierarchy_dimension"
+      - name: booked_amount
+        description: "sum(gold_cost_allocation_pnl.booked) over the node's leaves, Decimal(38, 16)"
+      - name: allocated_amount
+        description: "sum(gold_cost_allocation_pnl.allocated) over the node's leaves, Decimal(38, 16)"
+      - name: after_amount
+        description: "sum(gold_cost_allocation_pnl.after) over the node's leaves, Decimal(38, 16)"
+
   - name: gold_cost_allocation_absorption
     description: >
       Absorption variance per Declared Rate sender (konsol#269 2b-2 W6; Q5 A): one row

@@ -200,6 +200,8 @@ models:
         +tags: ['gold', 'domain:allocation']
       gold_cost_allocation_pnl:
         +tags: ['gold', 'domain:allocation']
+      gold_cost_allocation_pnl_at_hierarchy_node:
+        +tags: ['gold', 'domain:allocation']
       gold_cost_allocation_pnl_fact:
         +tags: ['gold', 'domain:allocation']
       # --- Domain: consolidation ---
