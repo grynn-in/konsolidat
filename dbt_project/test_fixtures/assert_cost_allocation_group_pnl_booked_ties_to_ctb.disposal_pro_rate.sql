@@ -1,8 +1,9 @@
--- gate: build gold_cost_allocation_group_pnl assert_cost_allocation_group_pnl_booked_ties_to_ctb assert_cost_allocation_group_pnl_conserved assert_cost_allocation_group_pnl_entity_resolved
+-- gate: build gold_cost_allocation_group_pnl assert_cost_allocation_group_pnl_booked_ties_to_ctb assert_cost_allocation_group_pnl_conserved assert_cost_allocation_group_pnl_entity_resolved assert_cost_allocation_group_pnl_expected_values
 -- gate: expect gold_cost_allocation_group_pnl built
 -- gate: expect assert_cost_allocation_group_pnl_booked_ties_to_ctb pass
 -- gate: expect assert_cost_allocation_group_pnl_conserved pass
 -- gate: expect assert_cost_allocation_group_pnl_entity_resolved pass
+-- gate: expect assert_cost_allocation_group_pnl_expected_values pass
 -- konsol#757 review M1: an entity sold mid-period under 'Pro-rate by days'; the view's share follows the
 -- fraction the consolidation applies downstream of the CTB. Group ZZG (USD, root treatment Pro-rate by
 -- days) sells all of ZZE1 (EUR, full at 70%) on 2026-06-20; P6 is 30 days, so the group did not hold 10
@@ -16,7 +17,10 @@
 -- 0 293.33 293.33; Sales/ZZ4000 -3,666.67. Booked ties to CTB + line 105 on both accounts the CTB holds
 -- (733.33 and -3,666.67); the slice conserves; nothing is unresolved. Before the fix the view carried
 -- the whole period (1,100 and -5,500) and booked_ties flagged both accounts.
--- tables epm_staging.fiscal_periods epm_gold.gold_acquisition_adjustments epm_gold.gold_business_disposal_journal
+-- The hand table (review round 2, m-a) pins allocated_amount at the fraction too: booked_ties cannot
+-- see allocated, so without it a view that cut booked and left allocated whole would pass; the
+-- .must_flag twin drops the journal lines and shows the hand table catch the whole-period amounts.
+-- tables epm_staging.fiscal_periods epm_gold.gold_acquisition_adjustments epm_gold.gold_business_disposal_journal epm_gold.gold_trial_balance_by_partner (no row: nothing closes in P6)
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS partial_period_treatment String DEFAULT '';
 INSERT INTO epm_staging.fiscal_periods (fiscal_year, fiscal_period, period_code, period_label, period_type, start_date, end_date, quarter, status) VALUES
 (2026,6,'FY2026-P06','Jun 2026','Regular','2026-06-01','2026-06-30','Q2','Open');

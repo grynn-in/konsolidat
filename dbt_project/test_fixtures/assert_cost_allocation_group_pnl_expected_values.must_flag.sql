@@ -7,7 +7,7 @@
 -- -1,000 0 and Sales/ZZ6000 0 600 600 instead of 1,100 / 660: two expected rows the view lacks
 -- and two view rows not expected, 4 rows. (The slice then mixes rates, 1.0 on ZZ6000 and 1.1 on
 -- ZZ6999, so the conserved test would flag it too; it is not selected here, the hand table is.)
--- tables epm_staging.fiscal_periods epm_gold.gold_acquisition_adjustments epm_gold.gold_business_disposal_journal (the model reads the deal journals; empty here, so period_fraction is 1.0)
+-- tables epm_staging.fiscal_periods epm_gold.gold_acquisition_adjustments epm_gold.gold_business_disposal_journal epm_gold.gold_trial_balance_by_partner (the model reads the deal journals and the close mark; empty here, so period_fraction is 1.0 and nothing closes)
 INSERT INTO epm_gold.scenario_definitions (scenario_id, scenario_name, scenario_type, is_active) VALUES
 ('ZZSC','ZZ actual','actual',1);
 INSERT INTO epm_gold.consolidation_groups (consolidation_group, data_area_id, entity_name, reporting_currency) VALUES
