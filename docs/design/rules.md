@@ -13,18 +13,18 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **260** |
-| carrying their reasoning | 235 |
-| citing the issue that caused them | 234 |
-| severity `warn` (reports, does not stop a build) | 35 |
-| severity `error` (stops the build, and its children) | 225 |
+| assertions | **267** |
+| carrying their reasoning | 242 |
+| citing the issue that caused them | 241 |
+| severity `warn` (reports, does not stop a build) | 36 |
+| severity `error` (stops the build, and its children) | 231 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
 
 ## Contents
 
-- [Trial balance intake](#trial-balance-intake) — 20
+- [Trial balance intake](#trial-balance-intake) — 21
 - [Currency and translation](#currency-and-translation) — 39
 - [Ownership and the consolidated result](#ownership-and-the-consolidated-result) — 26
 - [Acquisitions and disposals](#acquisitions-and-disposals) — 17
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 5
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 14
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 55
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 61
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
@@ -41,6 +41,14 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 ---
 
 ## Trial balance intake
+
+### `cost_allocation_group_pnl_year_end_close_nets_to_zero`
+
+**The year-end close nets the group view's booked P&L to zero (konsol#757 review M2;**
+
+konsolidat#259-1, decided by Deepak Pai, 6 Oct 2026: the close moves amounts already translated, so it creates no exchange difference). A year of moving average rates books 1,000 at 1.1 in P1 and 1,000 at 1.3 in P2 (2,400 in group currency); the Closing period reverses the key's 2,000 at that period's rate, 1.0. Translated as activity the reversal would be -2,000 and the year would close 400 short, a difference that is no one's exchange gain. gold_cost_allocation_group_pnl applies the CTB's close rule to its own rows (close_adjustment = the year's local so far x the close row's rate - the year's translated so far), so the close row carries -2,400 and the key's booked amount summed through the Closing period is 0, exactly as the CTB's group_amount is for the account. Which row is a close row (konsol#757 review round 2, MAJOR 1): the one the core closes, gold_trial_balance_by_partner.is_year_end_close = 1 for the (entity, year, period, account), the mark silver_tb_movements sets only on the close it synthesizes (a Period-end-balance year, a later year present, a Closing period the entity did not claim, one retained-earnings account); consolidation_core's close_pnl fires on that mark, not on the period type. A Closing period the entity claimed with its own upload carries no mark, is translated as activity by the CTB and by the view alike, and is not judged here: its year does not net to zero in group currency, and that difference is the consolidation's own (fixture claimed_closing_period: the key ends the year at 400 and this test is quiet, while booked_ties_to_ctb holds the row). Checked per (group, scenario, entity, year, dimension, member, account) that has a marked close row: the sum of booked_amount over the year's periods up to and including that one, within materiality_floor(). Booked only: an allocation line is never reversed by the close (no run posts in a Closing period), so allocated and after keep the year's reallocation on each member, which is the view's purpose; across the members they net to 0 in every period (assert_cost_allocation_group_pnl_conserved). Fixture-only (var fixture_only_tests, passed by scripts/fixture_gate.py to a fixture that names the test): on a site the identity does not hold where the share changed within the year (a proportional entity's operator share), where a deal period was pro-rated (the fraction cut the deal period, the close reverses the whole local year: the fully consolidated statement moves that remainder to retained earnings in the deal journals), or where a Closing period holds postings other than the close, as in the core. booked_ties_to_ctb holds the close row to the CTB on every site. Rows returned are violations. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_booked_ties_to_ctb.year_end_close.sql (judged) and .claimed_closing_period.sql (quiet by construction).
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_group_pnl_year_end_close_nets_to_zero.sql` · konsol#757 konsolidat#259</sub>
 
 ### `entity_has_one_amount_basis`
 
@@ -1433,6 +1441,54 @@ A run frozen at approval keeps the amounts it was approved at (gold_cost_allocat
 Rows returned are violations: a backfill UPDATE recorded against the frozen table when the table held no blank hop_kind before the build. Only the fixture gate can know that, so the test is enabled only under it; on a real site the table's history legitimately holds one (the upgrade), and the test would fail for no fault. It judges only the fixture run ZZRK, whose frozen table is seeded in the new shape; the old-shape fixture's build legitimately runs the backfill and must not trip it.
 
 <sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_frozen_no_idle_backfill.sql` · konsol#269</sub>
+
+### `cost_allocation_group_pnl_booked_ties_to_ctb`
+
+**The group view's booked P&L is the group's consolidated P&L (konsol#269 option E, final stage).**
+
+gold_cost_allocation_group_pnl re-reads the CTB's translation_rate, consolidation_method and ownership_pct for each entity and period and multiplies the allocated P&L's booked amount by them, so for every (group, entity, year, period, account) that both tables hold, the view's booked amount summed over the slice's members must equal what the group reports for the account: the CTB's group_amount summed over its dimensions and partners, plus the deal journals' pro-rating lines of the period (the same local amount at the same rate times the same share, 1.0 for full and the operator's share for proportional, times the fraction of the period the group held the entity). This pins the rate, the share and the fraction at once, on real rows: a view that picked the closing rate for an average account, 100% for a joint operation, or the whole period for an entity sold on the 20th, fails here. The pro-rating lines (konsol#757 review M1): under 'Pro-rate by days' the consolidation removes the P&L of the days the group did not hold the entity downstream of the CTB, in gold_acquisition_adjustments (adjustment_type pnl_proration) and gold_business_disposal_journal (line 105, account_role post_disposal_pnl), and gold_fully_consolidated_tb carries CTB + journals. The view applies the same fraction (period_fraction, read from the journals' deal dates), so its booked amount ties to CTB + lines, never to the CTB's whole-period amount. Outside a deal period both journals hold no line and the sum is the CTB's group_amount. Where both exist: an account the CTB does not hold for the entity and period (a declared allocation account no trial balance row ever touched) has nothing to tie to and takes the entity-period rate by its declared fx_method (rate_source 'entity_period'); the hand table pins that case. Per allocation dimension: the view holds one row set per dimension a run allocates on, each the whole booked P&L of the slice, so each dimension's sum is compared to the CTB total on its own, never both added together. Closing-type periods are compared too (konsol#757 review M2). The year-end close rows there carry the close's adjustment in the CTB's retranslation_amount (konsolidat#259-1: the close moves amounts already translated and creates no exchange difference), so the CTB's translated amount is (local + the year's local so far) x rate - the year's translated so far, not local x rate. The view applies the same formula to its own rows of the key (close_adjustment), so the close row ties here and the year's booked P&L through the Closing period nets to 0 in group currency (assert_cost_allocation_group_pnl_year_end_close_nets_to_zero, the fixture year_end_close). Nothing is excluded by period type any more. Within materiality_floor(): Float64 on both sides. Rows returned are violations: the key, both sums and the difference. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_group_pnl_booked_ties_to_ctb.sql` · konsol#269 konsol#757 konsolidat#259</sub>
+
+### `cost_allocation_group_pnl_conserved`
+
+**The group view conserves the group's P&L (konsol#269 option E, final stage;**
+
+option A under the standing rule, 5 Dec 2026). gold_cost_allocation_group_pnl translates each entity's allocated P&L into the group's currency at the rate and share the consolidated trial balance applies to that entity and period. Within one entity and period the allocation lines net to zero in entity currency (assert_cost_allocation_pnl_conserved), every row of the entity and period carries one share, and every account a run touches translates at the CTB's rate for that account; so when the touched accounts share one rate the translated allocated amounts of a (group, scenario, year, period, dimension) sum to zero, and the group total is the same before and after the allocation. Asserted within materiality_floor(): the amounts are Float64 products of a Decimal and a rate, as the CTB's are. Rows returned are violations, one per slice, with the sum that is not zero, the distinct rates of the accounts the runs touched and the entities. The one way a shipped build fails this is a run whose pool accounts and allocation account the chart declares at different rates (average against closing): the sent and received legs then translate differently and the difference is a translation residual the view does not invent a line for. The row names the rates, so the reader sees the cause; the fix is the chart's declaration, or a pool kept to one rate. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_group_pnl_conserved.sql` · konsol#269</sub>
+
+### `cost_allocation_group_pnl_entity_resolved`
+
+**An allocated entity the group consolidates is in the group view, or named (konsol#269 option E, final stage;**
+
+refuse / report / never promote). gold_cost_allocation_group_pnl takes each entity's rate, method and share from the consolidated trial balance rows of that entity and period, so an entity with allocated P&L rows that has no CTB row has nothing to translate with. The view emits no row for it rather than a rate it invents; this test names every such case so it cannot be missed: 1. an actual-scenario (entity, period) with allocated P&L rows that gold_entity_ownership line-consolidates into a group (method full or proportional, complete chain) but for which the CTB holds no row in that group and period: the consolidation was not built for the period, a scoped build left the slice out, or its rate was missing (the CTB build itself stops on that: assert_every_translated_currency_has_a_governed_rate); 2. an account the chart declares at the historical rate, allocated for an entity and period the CTB holds, but with no CTB row for the account: the historical rate is an as-of tranche the CTB row carries, and the view does not re-read the tranches, so the account cannot be translated. A P&L account declared historical is itself a chart error worth seeing. Equity-method and non-consolidated entities, incomplete chains and periods outside the ownership window are not errors here: they are excluded by the CTB on purpose and assert_cost_allocation_group_pnl_excluded_named lists them. Only actual scenarios: the view translates the actual scenario (the CTB is the actuals' consolidation); other scenarios are listed by that same test. Rows returned are violations: group, scenario, entity, period, the account (blank for case 1) and the problem. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_group_pnl_entity_resolved.sql` · konsol#269</sub>
+
+### `cost_allocation_group_pnl_excluded_named`
+
+**Every allocated slice the group view leaves out is listed, with its reason (konsol#269 option E, final stage;**
+
+refuse / report / never promote). gold_cost_allocation_group_pnl holds an entity's allocated P&L only where the consolidated trial balance line-consolidates the entity: method full or proportional, a complete ownership chain, inside the ownership window. The CTB excludes the rest on purpose (an associate held at equity is one line, not its accounts; 'none' consolidates nothing; a period before the acquisition or after the disposal is not the group's), and the view follows it. That exclusion is a fact a reader of the group figure must see, so this lists each allocated (scenario, entity, year, period) that is not in the view and says why: scenario not actual   the view translates the actual scenario (the CTB is the actuals' consolidation); a budget or forecast allocation is not in it (a follow-up stage over the consolidated budget); outside window        the entity has ownership history for the group but none covering the period (gold_entity_ownership. outside_ownership_window); method equity / none  not line-consolidated; chain unresolved      an ownership link is missing for the period (assert_ownership_chain_complete fails the build); in no group           the entity is in no consolidation group's ownership for the period, while the site declares at least one group (a site with no group has no group view and nothing to list). The reasons are tested in the order outside window, chain unresolved, equity, none: the resolution writes method none and chain 0 on a row outside the window and method none on one with no resolved path, so an entity is named for the cause, never for the method it was given as a consequence. The must_flag fixture carries one slice per reason (konsol#757 review m3). An entity the ownership consolidates but the CTB lacks is not here: that is an error, assert_cost_allocation_group_pnl_entity_resolved. Severity warn: nothing is wrong in the data; the figure is right and the reader is told what it leaves out. The Group Allocated Profit and Loss report names the same entities in its message. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`warn` · `tests/cost_allocation/assert_cost_allocation_group_pnl_excluded_named.sql` · konsol#269 konsol#757</sub>
+
+### `cost_allocation_group_pnl_expected_values`
+
+**The group view's hand table, value by value (konsol#269 option E, final stage).**
+
+Conservation, the tie to the CTB and the exclusion lists hold for any view that multiplies the right columns; only the numbers show that the rate is the CTB's per account, that the share is 1.0 for a full subsidiary and the operator's share for a joint operation, that an account the CTB does not hold takes the entity-period rate by its declared fx_method, that a pro-rated deal period's fraction is applied to allocated_amount as well as to booked_amount, that the year-end close row is present and carries the close's adjustment, and that every row carries the group's currency and the method. Three built fixtures feed it, each its own block below; group ZZG presents in USD, the actual scenario is ZZSC, the year is 2026, the runs allocate on one budget dimension. A block is expected when its entity-periods are in EITHER input (the allocated P&L or the CTB), so dropping an entity from one input, or one period's rows, is a difference and not an empty pass (konsol#757 review round 2, m-b); only a fixture with none of the block's rows leaves it out, which is how the two CI legs that enable fixture-only tests pass on their own data. Fixture expected_values, 2026 P1 (clean): ZZE1 books in EUR, full at 70% (share 1.0): Average 1.1, Closing 1.2. ZZ6000 (average) IT 1,000 -> Sales 600, Ops 400 on ZZ6999 (a declared allocation account with no trial balance row: rate_source entity_period, the Average rate as the chart declares it). ZZ4000 revenue at Sales -5,000, untouched. ZZ7000, a P&L account the chart declares at closing, Ops 100: the CTB row carries 1.2, and so does the view. In USD: IT/ZZ6000 1,100 -1,100 0; Sales/ZZ6000 0 660 660; Ops/ZZ6999 0 440 440; Sales/ZZ4000 -5,500; Ops/ZZ7000 120. ZZE2 books in USD, proportional at 50% (share 0.5), every rate 1.0: ZZ6000 IT 400 -> Ops 400; ZZ4000 at Sales -2,000. In USD at the operator's share: IT/ZZ6000 200 -200 0; Ops/ZZ6000 0 200 200; Sales/ZZ4000 -1,000. Fixture disposal_pro_rate, 2026 P6 (konsol#757 review round 2, m-a): ZZE1 sold on 20 June under 'Pro-rate by days'; P6 has 30 days, the group did not hold 10 of them, period_fraction 2/3 (0.666667 at 6 places). The same run as P1 above at Average 1.1: IT/ZZ6000 1,000 x 1.1 x 2/3 = 733.333333, -733.333333, 0; Sales/ZZ6000 0, 600 x 1.1 x 2/3 = 440, 440; Ops/ZZ6999 0, 400 x 1.1 x 2/3 = 293.333333, 293.333333 (entity_period); Sales/ZZ4000 -5,000 x 1.1 x 2/3 = -3,666.666667. booked_ties_to_ctb cannot see allocated_amount; these values do, so a view that cut booked and left allocated whole fails here (the .must_flag twin, journal lines dropped, flags 8). Fixture year_end_close, 2026 P1, P2 and P13 (review M2; round 2, m-b): ZZE3 books in EUR, full at 70%: 1,000 on ZZ6000 in P1 at 1.1 and in P2 at 1.3, IT -> Sales in full each period: IT/ZZ6000 1,100 -1,100 0 and Sales/ZZ6000 0 1,100 1,100 in P1; 1,300 -1,300 0 and 0 1,300 1,300 in P2. P13 holds the synthesized close of IT/ZZ6000, -2,000 at 1.0 with the core's close mark: close_adjustment = 2,000 x 1.0 - 2,400 = -400 and the row is -2,400 0 -2,400, no run. The row's presence is the point: a view without it still ties and still nets (nothing to compare), and only the hand table misses it (the .must_flag twin, P13 dropped, flags 1). The names are fixture data, so the test is enabled only under the fixture gate (var fixture_only_tests, which scripts/fixture_gate.py passes to a fixture that names the test); on a real site it does not exist. UNION ALL + GROUP BY multiset diff of the whole row, never EXCEPT (konsolidat#361) and no join (join_use_nulls=0 would fill a missing side with 0). The group amounts, the fraction and the close adjustment are Float64 products and are compared rounded to 6 places on both sides. Rows returned are violations: imbalance +1 is an expected row the view lacks, -1 a view row not expected; a wrong value shows as one of each.
+
+<sub>`error (default)` · `tests/cost_allocation/assert_cost_allocation_group_pnl_expected_values.sql` · konsol#269 konsol#757 konsolidat#361</sub>
+
+### `cost_allocation_group_pnl_member_on_own_dimension`
+
+**The group view's member sits on the column of its own dimension, and nowhere else (konsol#269 option E, final stage;**
+
+the stage C shape). A K.EPM read binds a dimension argument to a COLUMN named after the dimension, so gold_cost_allocation_group_pnl carries, besides `member` and `allocation_dimension`, one column per budget dimension (get_budget_dimensions()): the row's own dimension carries the member ('' = Unassigned stays ''), every other dimension column is NULL, and a row whose dimension the site has not declared In Budget has NULL on all of them (assert_cost_allocation_dimension_declared names its run). A member on a second column, or on the wrong one, would let a read that binds department count a cost-centre row. Per row: columns_set is the number of dimension columns that are not NULL, declared is whether allocation_dimension is a budget dimension; columns_set must equal declared, and when declared the own column must equal member. The columns are rendered from the site's declaration, so no dimension is named here; with none declared both sides are 0 and NULL and the test compiles. Rows returned are violations. Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
+
+<sub>`error` · `tests/cost_allocation/assert_cost_allocation_group_pnl_member_on_own_dimension.sql` · konsol#269</sub>
 
 ### `cost_allocation_hop_kind_valid`
 
