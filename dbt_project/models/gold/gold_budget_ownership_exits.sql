@@ -31,6 +31,7 @@ select
     x.method_before as method_before,
     x.share_before as share_before,
     x.end_date as end_date,
+    x.cut_date as cut_date,
     x.own_link_ended as own_link_ended,
     x.exit_kind as exit_kind
 from {{ ownership_exits(include_disposals=true) }} as x

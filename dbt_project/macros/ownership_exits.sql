@@ -43,10 +43,32 @@
    One row per event: consolidation_group, data_area_id, fiscal_year, fiscal_period (P, the exit period),
    out_fiscal_year, out_fiscal_period (F), previous_fiscal_year, previous_fiscal_period (the declared period
    before F), method_before, share_before (effective_ownership_pct, 0..1 as ownership_resolution_ctes carries
-   it), end_date (the latest end date of a link on E's chain that falls from the previous period's start up to
-   F's end; NULL when none does, e.g. a method change), exit_kind (below), own_link_ended (1 when E's own link is
-   among those ends; PR #424 re-review round 3, finding 1: end_date is the latest end on the whole chain, so it
-   cannot tell an exit caused by an ancestor's sale from one where E's own link ended first).
+   it), end_date (the latest end date of a link on E's chain that falls from the previous period's start up to the
+   day before F starts, for a Regular F, or before F's window end otherwise; NULL when none does, e.g. a method
+   change), cut_date (below), exit_kind (below), own_link_ended (1 when E's own link is among the ends end_date reads,
+   over the same window; PR #424 re-review round 3, finding 1: end_date is the latest end on the whole chain, so it
+   cannot tell an exit caused by an ancestor's sale from one where E's own link ended first). own_link_ended counts
+   E's own link whether or not its end caused the exit (an end a successor continues counts too): it only stops
+   assert_exit_accounts_declared clearing a held-through ancestor, so it errs toward refusing, never toward a silent
+   pass. konsolidat#652 re-review, finding 1: the window used to run to F's end, so an end inside
+   F that a successor continued (the exit caused in P by an earlier end) put end_date, and P, on F.
+
+   cut_date (konsolidat#652 review, finding 1): the date that drives an amount, the end of the link whose ending
+   caused the exit. A causing end is one in the same window that no other Ownership Period on the same node of E's
+   chain picks up the next day: an end that a successor or an owner-to-owner transfer continues did not take E out.
+   cut_date is the earliest causing end on each path (consolidation_ancestry.path_id; the first end breaks a path),
+   then the latest of those across paths (E leaves when its last path breaks; re-review, finding 2).
+   NULL where no link end caused the exit (a method change, a lapsed declaration): the exit is then at a period end,
+   so there is no mid-period cut, no line 106 (gold_ownership_exit_journal) or 105 (gold_fully_consolidated_budget)
+   and no ERROR (assert_partial_period_treatment_declared, assert_budget_exit_treatment_declared rule 3). end_date
+   keeps its meaning for the readers that place the exit on the calendar (P above, the goodwill amortisation stop,
+   assert_exit_accounts_declared, the derecognition tests' anchor). Example: E's link moves owner to owner on 10 Mar
+   (the successor starts 11 Mar) and its method declaration lapses from April: end_date is 10 Mar and P is March,
+   but cut_date is NULL, so March's P&L, all of which the group held, stays whole. The journals and both ERRORs
+   read cut_date only inside P's span. With the window stopped at a Regular F's start, every end in it falls in the
+   period before F, so a causing end and a later continued end share P: E's link ends 10 Mar (sold), and the
+   sub-group above it moves to a successor on 15 Apr: P is March and the cut 10 Mar, where it used to be P = F = April
+   with nothing cut.
 
    A macro returning a subquery, not a model, for the reason declared_periods() is: no node to build or
    order. Used as `from {{ ownership_exits() }} as x`. #}
@@ -103,22 +125,34 @@
         ),
 
         ex_candidates as (
-            select * from ex_marked where is_live = 0 and prev_live = 1
+            select
+                *,
+                toUInt8((fiscal_year, fiscal_period) in (
+                    select fiscal_year, fiscal_period from {{ declared_periods() }} where period_type = 'Regular'
+                )) as out_is_regular
+            from ex_marked
+            where is_live = 0 and prev_live = 1
         ),
 
-        {# the links of E's chain that ended since the previous period began: the end that caused the exit #}
-        ex_ends as (
+        {# the links of E's chain that ended since the previous period began and before F, one row per (exit, ended row).
+           konsolidat#652 re-review, finding 1: for a Regular F the window stops at F's start. A link that ends inside a
+           Regular period keeps E live for that period (macros/ownership_resolution.sql), so an end inside F never caused
+           the exit at F; read up to F's end, a later end that a successor continues in F placed P on F. An Opening,
+           Closing or Adjustment F keeps the bound at its window end (window_end_date), which is already before it. #}
+        ex_end_links as (
             select
                 c.consolidation_group as consolidation_group,
                 c.data_area_id as data_area_id,
                 c.fiscal_year as fiscal_year,
                 c.fiscal_period as fiscal_period,
-                count() as n_ends,
-                max(o.end_date) as last_end,
+                a.link_group as node_group,
+                a.link_data_area_id as node_entity,
+                a.path_id as path_id,
+                assumeNotNull(o.end_date) as link_end,
                 {# only E's own link is derecognised by E's disposal journal #}
-                max(toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1)) as ended_by_own_disposal,
-                {# PR #424 re-review round 3, finding 1: E's own link (the node of E itself) is among the ends #}
-                max(toUInt8(a.link_data_area_id = c.data_area_id)) as own_link_ended
+                toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1) as own_disposal,
+                {# PR #424 re-review round 3, finding 1: this row is E's own link (the node of E itself) #}
+                toUInt8(a.link_data_area_id = c.data_area_id) as own_link
             from ex_candidates as c
             inner join ex_ancestry as a
                 on a.consolidation_group = c.consolidation_group and a.data_area_id = c.data_area_id
@@ -128,8 +162,83 @@
                 and o.owner_group = a.link_owner_group
                 and o.owner_data_area_id = a.link_owner_data_area_id
             where o.end_date >= least(c.prev_start_date, c.prev_date)
-              and o.end_date < c.period_date
-            group by c.consolidation_group, c.data_area_id, c.fiscal_year, c.fiscal_period
+              and o.end_date < if(c.out_is_regular = 1, c.period_start_date, c.period_date)
+        ),
+
+        {# konsolidat#652 review, finding 1: an end that another Ownership Period on the same node of E's chain picks up
+           the next day (a successor, or an owner-to-owner transfer) did not break the chain, so it did not cause the
+           exit. The other row must be on E's chain in G (ex_ancestry), so a transfer to an owner outside the group
+           still causes it. #}
+        ex_continued as (
+            select
+                e.consolidation_group as consolidation_group,
+                e.data_area_id as data_area_id,
+                e.fiscal_year as fiscal_year,
+                e.fiscal_period as fiscal_period,
+                e.node_group as node_group,
+                e.node_entity as node_entity,
+                e.link_end as link_end
+            from ex_end_links as e
+            inner join ex_ancestry as a2
+                on a2.consolidation_group = e.consolidation_group and a2.data_area_id = e.data_area_id
+                and a2.link_group = e.node_group and a2.link_data_area_id = e.node_entity
+            inner join ex_ownership as o2
+                on o2.consolidation_group = a2.link_group
+                and o2.data_area_id = a2.link_data_area_id
+                and o2.owner_group = a2.link_owner_group
+                and o2.owner_data_area_id = a2.link_owner_data_area_id
+            where o2.effective_date <= addDays(e.link_end, 1)
+              and coalesce(o2.end_date, toDate('2149-06-06')) > e.link_end
+        ),
+
+        {# each ended row, marked whether its end caused the exit (no other row on the node continues it) #}
+        ex_end_marks as (
+            select
+                el.*,
+                toUInt8((el.consolidation_group, el.data_area_id, el.fiscal_year, el.fiscal_period,
+                         el.node_group, el.node_entity, el.link_end) not in (
+                    select consolidation_group, data_area_id, fiscal_year, fiscal_period,
+                           node_group, node_entity, link_end
+                    from ex_continued
+                )) as is_cause
+            from ex_end_links as el
+        ),
+
+        {# per exit: every end (end_date, as before) and whether E's own disposal ended it #}
+        ex_ends as (
+            select
+                consolidation_group,
+                data_area_id,
+                fiscal_year,
+                fiscal_period,
+                count() as n_ends,
+                max(link_end) as last_end,
+                max(own_disposal) as ended_by_own_disposal,
+                {# PR #424 re-review round 3, finding 1, over #652's narrowed window: plain max, not only causing ends,
+                   so a doubt refuses (assert_exit_accounts_declared) rather than passes #}
+                max(own_link) as own_link_ended
+            from ex_end_marks
+            group by consolidation_group, data_area_id, fiscal_year, fiscal_period
+        ),
+
+        {# konsolidat#652 re-review, finding 2: the cut. The first causing end on a path breaks it, so each path counts
+           its earliest; E leaves when its last path breaks, so the cut is the latest of those across paths. Ends in
+           series on one path (the sub-group sold on 10 Mar, E's own link ended on 20 Mar) cut on 10 Mar, where the
+           latest causing end took 20 Mar. #}
+        ex_path_cuts as (
+            select consolidation_group, data_area_id, fiscal_year, fiscal_period, path_id,
+                min(link_end) as path_cut_end
+            from ex_end_marks
+            where is_cause = 1
+            group by consolidation_group, data_area_id, fiscal_year, fiscal_period, path_id
+        ),
+
+        ex_cuts as (
+            select consolidation_group, data_area_id, fiscal_year, fiscal_period,
+                max(path_cut_end) as cut_end,
+                toUInt8(1) as has_cut
+            from ex_path_cuts
+            group by consolidation_group, data_area_id, fiscal_year, fiscal_period
         ),
 
         {# P: the Regular period holding the end (deal_period_holds()), lowest tuple, before F #}
@@ -162,6 +271,8 @@
             c.prev_share as share_before,
             {# join_use_nulls=0: a miss reads n_ends = 0 #}
             if(en.n_ends = 0, cast(null as Nullable(Date)), cast(en.last_end as Nullable(Date))) as end_date,
+            {# join_use_nulls=0: a miss reads has_cut = 0, so no cut #}
+            if(cu.has_cut = 1, cast(cu.cut_end as Nullable(Date)), cast(null as Nullable(Date))) as cut_date,
             {# join_use_nulls=0: a miss reads ended_by_own_disposal = 0, so 'bare' #}
             if(en.ended_by_own_disposal = 1, 'disposal', 'bare') as exit_kind,
             {# join_use_nulls=0: a miss reads 0 #}
@@ -173,6 +284,9 @@
         left join ex_holding as h
             on h.consolidation_group = c.consolidation_group and h.data_area_id = c.data_area_id
             and h.fiscal_year = c.fiscal_year and h.fiscal_period = c.fiscal_period
+        left join ex_cuts as cu
+            on cu.consolidation_group = c.consolidation_group and cu.data_area_id = c.data_area_id
+            and cu.fiscal_year = c.fiscal_year and cu.fiscal_period = c.fiscal_period
 {%- if include_disposals %}
 {%- else %}
         where coalesce(en.ended_by_own_disposal, 0) = 0

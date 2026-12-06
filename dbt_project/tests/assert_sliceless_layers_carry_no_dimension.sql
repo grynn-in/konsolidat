@@ -66,10 +66,9 @@ from {{ ref('gold_fully_consolidated_tb') }}
 -- 'disposal' (gold_business_disposal_journal) is judged by account_role in the second branch below.
 where (adjustment_type in (
         'acquisition', 'goodwill_amortisation',
-        -- the ownership exit journal (gold_ownership_exit_journal, konsolidat#335 option A, decided by
-        -- Deepak Pai on 14 Nov 2026): a deal journal, blank by the 3 Oct 2026 rule; it reverses the
-        -- carried balance per account and carries no dimension columns
-        'ownership_exit',
+        -- 'ownership_exit' (gold_ownership_exit_journal, konsolidat#335 option A, decided by Deepak Pai on
+        -- 14 Nov 2026) is judged by account_role in the branch below: a deal journal, blank by the 3 Oct
+        -- 2026 rule, except line 106 (konsolidat#652), which carries the slices of the P&L it removes
         -- the CTA, blank by arithmetic: an entity-level residual has no slice
         'cta',
         -- and equity method, blank by decision (konsolidat#245 Q3 A, Deepak
@@ -94,6 +93,22 @@ select
     count() as rows_carrying_a_value
 from {{ ref('gold_business_disposal_journal') }}
 where account_role != 'post_disposal_pnl'
+  and (
+    {%- for d in dims %}
+    {{ d.name }} != ''{{ ' or' if not loop.last }}
+    {%- endfor %}
+  )
+group by adjustment_type, account_role
+
+union all
+
+-- the ownership exit journal, every line but line 106 (konsolidat#652)
+select
+    concat(adjustment_type, ' (', account_role, ')') as adjustment_type,
+    '{{ dims | map(attribute="name") | join(", ") }}' as checked_dimensions,
+    count() as rows_carrying_a_value
+from {{ ref('gold_ownership_exit_journal') }}
+where account_role != 'post_exit_pnl'
   and (
     {%- for d in dims %}
     {{ d.name }} != ''{{ ' or' if not loop.last }}

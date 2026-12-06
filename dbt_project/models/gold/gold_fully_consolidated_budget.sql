@@ -418,8 +418,8 @@ nci_attribution as (
      (104) the root's nci_account, the nci_attribution NCI line (its retained-earnings leg stays, IFRS 10.B98)
      (105) Q3 a: the exit period's P&L after the exit date, by the root's partial_period_treatment, as line 105
            of gold_business_disposal_journal (post_disposal_pnl_lines). Under 'Pro-rate by days' with the
-           end_date before P's last day: for every P&L account AND dimension slice of E in P (the entity layer),
-           -(group_amount x f), f = partial_period_removed_fraction('disposal', end_date, P start, P end), so the
+           cut_date before P's last day: for every P&L account AND dimension slice of E in P (the entity layer),
+           -(group_amount x f), f = partial_period_removed_fraction('disposal', cut_date, P start, P end), so the
            exit day stays with the group. 'Whole period', 'Stub trial balance' (the budget has no stub, so a stub
            is the whole period, by decision), an undeclared treatment and an exit on P's last day post no line
            105, as there. An undeclared treatment on a mid-period exit is refused by assert_budget_exit_treatment_declared
@@ -451,7 +451,7 @@ budget_exit_events as (
         toUInt16(x.fiscal_year) as exit_year,
         toUInt16(x.fiscal_period) as exit_period,
         if(x.exit_kind = 'disposal', bp.disposal_account, bp.exit_account) as balancing_account,
-        x.end_date as exit_date,
+        x.cut_date as cut_date,
         bp.period_treatment as period_treatment
     from {{ ref('gold_budget_ownership_exits') }} as x
     inner join budget_exit_policy as bp
@@ -476,7 +476,7 @@ budget_exit_bounds as (
 budget_posting_exits as (
     select
         consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
-        exit_date, period_treatment,
+        cut_date, period_treatment,
         if(previous_exit_ord = 0, toUInt32(0), previous_exit_ord + 1) as from_ord
     from budget_exit_bounds
     where balancing_account != ''
@@ -598,7 +598,8 @@ exit_period_spans as (
     group by span_year, span_period
 ),
 
-{# the exits whose P&L in P is cut (Q3 a): 'Pro-rate by days' and an end_date inside P before its last day.
+{# the exits whose P&L in P is cut (Q3 a): 'Pro-rate by days' and a cut_date inside P before its last day (cut_date: the
+   end of the link whose ending caused the exit, NULL where none did; konsolidat#652 review, finding 1).
    f is the share of P after the exit date (the exit day stays with the group). #}
 exit_prorations as (
     select
@@ -609,17 +610,17 @@ exit_prorations as (
         x.exit_year as exit_year,
         x.exit_period as exit_period,
         x.balancing_account as balancing_account,
-        {# exit_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps the fraction a plain
+        {# cut_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps the fraction a plain
            Float64, so line 105 adds no Nullable of its own. The amount column is Nullable(Float64) on main already
            (gold_consolidated_budget_tb.group_amount), measured in the live A/B on 5 Dec 2026. #}
-        {{ partial_period_removed_fraction('disposal', 'assumeNotNull(x.exit_date)', 'sp.span_start', 'sp.span_end') }} as removed_fraction
+        {{ partial_period_removed_fraction('disposal', 'assumeNotNull(x.cut_date)', 'sp.span_start', 'sp.span_end') }} as removed_fraction
     from budget_posting_exits as x
     inner join exit_period_spans as sp
         on sp.span_year = x.exit_year
         and sp.span_period = x.exit_period
     where x.period_treatment = 'Pro-rate by days'
-      and x.exit_date >= sp.span_start
-      and x.exit_date < sp.span_end
+      and x.cut_date >= sp.span_start
+      and x.cut_date < sp.span_end
 ),
 
 {# line (105): -(group_amount x f) per P&L account and dimension slice of E in P, per consolidation whose
