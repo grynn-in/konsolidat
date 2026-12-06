@@ -3,19 +3,20 @@
    assert_post_exit_pnl_carries_its_slices). The models read the cut from ownership_exits() (cut_date); these tests do
    not, so the two cannot share a mistake.
 
-   One row per (consolidation_group g, entity e, ended_on): the end of an Ownership Period on a link of e's chain in g
-   (epm_staging.consolidation_ancestry, matched on both nodes) that no other Ownership Period on the same node of that
-   chain picks up the next day (effective_date <= ended_on + 1 and end_date > ended_on). An end that a successor
-   Ownership Period or an owner-to-owner transfer continues does not take e out of the group, so it is not here; a
-   method change or a lapsed declaration ends no link and is not here either. A caller keeps the ends inside the exit
-   period's span and takes the latest.
+   One row per (consolidation_group g, entity e, path_id, ended_on): the end of an Ownership Period on a link of e's
+   chain in g (epm_staging.consolidation_ancestry, matched on both nodes; path_id is the path the link is on) that no
+   other Ownership Period on the same node of that chain picks up the next day (effective_date <= ended_on + 1 and
+   end_date > ended_on). An end that a successor Ownership Period or an owner-to-owner transfer continues does not
+   take e out of the group, so it is not here; a method change or a lapsed declaration ends no link and is not here
+   either. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
+   and the latest of those across paths (e leaves when its last path breaks): exit_cuts_from_sources() below.
 
    A macro returning a subquery, as declared_periods() is: used as `from {{ exit_cause_ends_from_sources() }} as ce`. #}
 {% macro exit_cause_ends_from_sources() %}
     (
         with chain_rows as (
             select distinct
-                a.consolidation_group as g, a.data_area_id as e,
+                a.consolidation_group as g, a.data_area_id as e, a.path_id as path_id,
                 o.consolidation_group as node_group, o.data_area_id as node_entity,
                 o.effective_date as row_from, o.end_date as row_to
             from {{ source('epm_staging', 'consolidation_ancestry') }} as a
@@ -33,7 +34,7 @@
             where s.row_from <= addDays(c.row_to, 1) and s.row_to > c.row_to
         )
 
-        select g, e, row_to as ended_on
+        select g, e, path_id, row_to as ended_on
         from chain_rows
         where (g, e, node_group, node_entity, row_to) not in (
             select g, e, node_group, node_entity, row_to from continued_ends
@@ -52,7 +53,10 @@
    The window of an exit holds the days after the last Regular period before the previous declared period, up to the
    day before F starts (F Regular) or the end of the last Regular period before F (F an Opening, Closing or Adjustment
    period). An end inside a Regular F never caused the exit at F: a link that ends inside a period keeps E for that
-   period. cut_on is the latest causing end in the window.
+   period. cut_on (re-review, finding 2): the earliest causing end in the window on each path, since the first end
+   on a path breaks it, then the latest of those across paths, since E leaves when its last path breaks. Ends in
+   series on one path (the sub-group sold on 10 Mar, E's own link ended on 20 Mar) cut on 10 Mar; two parallel paths
+   ending on 10 and 20 Mar cut on 20 Mar.
 
    One row per exit whose cut falls inside a declared Regular period, before its last day (an end on the last day
    removes no days): g, e, out_year, out_period (F, the exit's key), cut_year, cut_period, span_start, span_end (the
@@ -82,14 +86,20 @@
             group by g, e, out_year, out_period
         ),
 
-        ec_cuts as (
-            select w.g as g, w.e as e, w.out_year as out_year, w.out_period as out_period,
-                max(ce.ended_on) as cut_on
+        ec_path_cuts as (
+            select w.g as g, w.e as e, w.out_year as out_year, w.out_period as out_period, ce.path_id as path_id,
+                min(ce.ended_on) as path_cut_on
             from ec_windows as w
             inner join {{ exit_cause_ends_from_sources() }} as ce
                 on ce.g = w.g and ce.e = w.e
             where ce.ended_on > w.opens_after and ce.ended_on <= w.closes_on
-            group by w.g, w.e, w.out_year, w.out_period
+            group by w.g, w.e, w.out_year, w.out_period, ce.path_id
+        ),
+
+        ec_cuts as (
+            select g, e, out_year, out_period, max(path_cut_on) as cut_on
+            from ec_path_cuts
+            group by g, e, out_year, out_period
         )
 
         select c.g as g, c.e as e, c.out_year as out_year, c.out_period as out_period,
