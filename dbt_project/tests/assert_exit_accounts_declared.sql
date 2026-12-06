@@ -30,8 +30,8 @@
 --                             account; never falls back to it
 --   nci_account               when the exit journal carries an NCI line (account_role 'nci')
 --   is_disposal               always: a link ending on this exit's end date with is_disposal = 1 but no submitted
---                             full Business Disposal (retained interest 0) is not a Business Disposal in the
---                             warehouse (ownership_resolution ended_by_disposal needs both), so its end posts as
+--                             Business Disposal (a stake kept or not, konsolidat#310 K2.2) is not a Business
+--                             Disposal in the warehouse (ownership_resolution ended_by_disposal needs both), so its end posts as
 --                             an exit. Reason 'is_disposal_without_business_disposal': fix the data (submit the
 --                             disposal, or clear is_disposal)
 --   business_combination      refused (PR #424 re-review finding 4; standing rule, NOT Deepak Pai's own pick): a bare

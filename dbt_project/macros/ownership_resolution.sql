@@ -44,6 +44,14 @@
    owners inside P counted under both (PR #345 review, finding 1). A
    declaration lapses by the same reading.
 
+   A Business Disposal that KEEPS a stake (retained_interest_pct > 0, konsolidat#310 K2.2, Q3 B): konsol ends
+   the Ownership Period on the disposal date D and opens a successor on D + 1 at the retained share, method
+   'equity' (an associate) or 'none' (an IFRS 9 financial asset). The disposal period P stays inside the
+   consolidation at the PREDECESSOR's method and share (#171 Q2 C), so a link with a row ended by such a
+   disposal inside P (D >= P's start, D before P's end) is read at D, not at P's end: the ASOF join picks the
+   predecessor and it counts as held at the period end. P + 1 onward reads the successor. A disposal on P's
+   last day needs no shift: the successor starts after P.
+
    A period on a year boundary (Opening, Adjustment: its window_start_date, the
    first day of the next Regular period, is after its window_end_date, the last
    day of the previous one) carries the state of the period before it: it is
@@ -52,7 +60,8 @@
    its journal posts. The one exception is a row ended by a full disposal dated
    on or before that day (read from business_disposals, as the disposal journal
    reads it): its journal has already derecognised the entity, so the row is
-   not held there (PR #345 round-3 re-review).
+   not held there (PR #345 round-3 re-review). Since konsolidat#310 K2.2 a disposal that keeps a stake ends a
+   row the same way: its successor starts on the next day, in the next Regular period.
 
    This agrees with the period the deal journals post in (deal_period_holds():
    the Regular period holding the date): an acquisition is consolidated from
@@ -95,15 +104,20 @@
         cast(end_date as Nullable(Date)) as end_date,
         cast(toFloat64(ownership_pct) as Nullable(Float64)) as ownership_pct,
         cast(consolidation_method as Nullable(String)) as consolidation_method,
-        {# ended by a full disposal of the entity in the group, dated on this
-           row's end date: the submitted disposals gold_business_disposal_journal
-           posts (retained interest 0), read from the same source, so the window
-           and the journal cannot disagree on which rows a sale ended #}
+        {# ended by a submitted Business Disposal of the entity in the group, dated
+           on this row's end date, a stake kept or not (konsolidat#310 K2.2: a
+           disposal that keeps a stake is a loss of control too), read from the
+           source the disposal journal reads #}
         cast(toUInt8(is_disposal = 1 and (consolidation_group, data_area_id, end_date) in (
             select consolidation_group, disposed_entity, disposal_date
             from {{ source('epm_staging', 'business_disposals') }}
-            where toFloat64(retained_interest_pct) <= 0.0
-        )) as Nullable(UInt8)) as ended_by_disposal
+        )) as Nullable(UInt8)) as ended_by_disposal,
+        {# ... by one that kept a stake: konsol opened a successor on the next day #}
+        toUInt8(is_disposal = 1 and (consolidation_group, data_area_id, end_date) in (
+            select consolidation_group, disposed_entity, disposal_date
+            from {{ source('epm_staging', 'business_disposals') }}
+            where toFloat64(retained_interest_pct) > 0.0
+        )) as ended_by_retained
     from {{ source('epm_staging', 'ownership_periods') }}
 ),
 
@@ -153,6 +167,54 @@
         on a.data_area_id = pp.data_area_id
 ),
 
+{# konsolidat#310 K2.2: the date each link is read on in a period. period_date, or, where a row of the link was
+   ended inside the period (on or after period_start_date, before period_date) by a disposal that kept a stake,
+   that row's end date, so the ASOF join picks the predecessor and the disposal period resolves at its method
+   and share. A boundary period (period_start_date after period_date) has no such span. #}
+{{ p }}retained_reads as (
+    select
+        ap.consolidation_group as consolidation_group,
+        ap.data_area_id as data_area_id,
+        ap.path_id as path_id,
+        ap.link_group as link_group,
+        ap.link_data_area_id as link_data_area_id,
+        ap.link_owner_group as link_owner_group,
+        ap.link_owner_data_area_id as link_owner_data_area_id,
+        ap.fiscal_year as fiscal_year,
+        ap.fiscal_period as fiscal_period,
+        min(assumeNotNull(o.end_date)) as read_date,
+        toUInt8(1) as has_read
+    from {{ p }}ancestry_periods as ap
+    inner join {{ p }}ownership as o
+        on ap.link_group = o.consolidation_group
+        and ap.link_data_area_id = o.data_area_id
+        and ap.link_owner_group = o.owner_group
+        and ap.link_owner_data_area_id = o.owner_data_area_id
+    where o.ended_by_retained = 1
+      and o.end_date >= ap.period_start_date
+      and o.end_date < ap.period_date
+    group by ap.consolidation_group, ap.data_area_id, ap.path_id, ap.link_group, ap.link_data_area_id,
+             ap.link_owner_group, ap.link_owner_data_area_id, ap.fiscal_year, ap.fiscal_period
+),
+
+{{ p }}ancestry_reads as (
+    select
+        ap.*,
+        {# join_use_nulls=0: a miss reads has_read = 0 #}
+        if(rr.has_read = 1, rr.read_date, ap.period_date) as read_date
+    from {{ p }}ancestry_periods as ap
+    left join {{ p }}retained_reads as rr
+        on rr.consolidation_group = ap.consolidation_group
+        and rr.data_area_id = ap.data_area_id
+        and rr.path_id = ap.path_id
+        and rr.link_group = ap.link_group
+        and rr.link_data_area_id = ap.link_data_area_id
+        and rr.link_owner_group = ap.link_owner_group
+        and rr.link_owner_data_area_id = ap.link_owner_data_area_id
+        and rr.fiscal_year = ap.fiscal_year
+        and rr.fiscal_period = ap.fiscal_period
+),
+
 {# Each link, read two ways (PR #345 review, finding 1). The ASOF row is the
    latest Ownership Period that started by period_date: the period end, or, for
    a period on a year boundary (Opening, Adjustment: window_start_date after
@@ -160,10 +222,11 @@
    it, so the boundary period carries the state of that period (PR #345 round-3
    re-review: a change dated the first day after the boundary posts in the next
    Regular period and is not seen yet).
-     *_end    held at period_date: the ASOF row has not ended before it. In a
+     *_end    held at period_date: the ASOF row has not ended before it (before read_date, the
+              disposal date, where a disposal that kept a stake ended a row inside the period). In a
               boundary period a row ended by a full disposal ON period_date
-              (ended_by_disposal: the row is is_disposal = 1 and a full disposal
-              of the entity is dated on its end_date; a disposal dated later
+              (ended_by_disposal: the row is is_disposal = 1 and a Business
+              Disposal of the entity is dated on its end_date; a disposal dated later
               leaves the row held) is not held: its disposal journal posted, line (0) included, in the
               Regular period before. A row konsol closed the day before a change
               (a step, a transfer) is still held there, at the old share and
@@ -184,24 +247,24 @@
         ap.link_owner_data_area_id as link_owner_data_area_id,
         ap.link_depth as link_depth,
         ap.depth as depth,
-        if(o.end_date >= ap.period_date
+        if(o.end_date >= ap.read_date
            and not (ap.period_start_date > ap.period_date and o.end_date = ap.period_date
                      and coalesce(o.ended_by_disposal, 0) = 1),
            o.ownership_pct, null) as link_pct_end,
-        if(o.end_date >= ap.period_date
+        if(o.end_date >= ap.read_date
            and not (ap.period_start_date > ap.period_date and o.end_date = ap.period_date
                      and coalesce(o.ended_by_disposal, 0) = 1),
            o.consolidation_method, null) as link_method_end,
         if(o.end_date >= ap.period_start_date, o.ownership_pct, null) as link_pct_start,
         if(o.end_date >= ap.period_start_date, o.consolidation_method, null) as link_method_start,
         h.has_history as link_has_history
-    from {{ p }}ancestry_periods as ap
+    from {{ p }}ancestry_reads as ap
     asof left join {{ p }}ownership as o
         on ap.link_group = o.consolidation_group
         and ap.link_data_area_id = o.data_area_id
         and ap.link_owner_group = o.owner_group
         and ap.link_owner_data_area_id = o.owner_data_area_id
-        and ap.period_date >= o.effective_date
+        and ap.read_date >= o.effective_date
     left join {{ p }}link_history as h
         on ap.link_group = h.consolidation_group
         and ap.link_data_area_id = h.data_area_id
