@@ -23,7 +23,7 @@
 -- ZERO_DIM_FIXTURES): the table then has no dimension column and still builds.
 -- The CTB and ownership rows are seeded as the consolidation chain writes them (the chain
 -- itself is pinned by its own fixtures); the model's other input is the chart.
--- tables epm_staging.fiscal_periods
+-- tables epm_staging.fiscal_periods epm_gold.gold_acquisition_adjustments epm_gold.gold_business_disposal_journal (the model reads the deal journals; empty here, so period_fraction is 1.0)
 INSERT INTO epm_gold.scenario_definitions (scenario_id, scenario_name, scenario_type, is_active) VALUES
 ('ZZSC','ZZ actual','actual',1);
 INSERT INTO epm_gold.consolidation_groups (consolidation_group, data_area_id, entity_name, reporting_currency) VALUES

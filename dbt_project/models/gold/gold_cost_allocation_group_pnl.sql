@@ -40,6 +40,47 @@
 --     the ownership consolidates but the CTB lacks is an error, named by
 --     assert_cost_allocation_group_pnl_entity_resolved.
 --
+-- Deal periods (konsol#757 review M1). Under 'Pro-rate by days' the group's
+-- P&L of a mid-period acquisition or disposal is cut to the days the group held
+-- the entity DOWNSTREAM of the CTB: gold_acquisition_adjustments (pnl_proration)
+-- and gold_business_disposal_journal (line 105, post_disposal_pnl) post
+-- -group_amount x partial_period_removed_fraction() per P&L account, and
+-- gold_fully_consolidated_tb carries CTB + journals. The CTB itself holds the
+-- whole period, so a view that only re-read the CTB carried the days the group
+-- did not own. period_fraction is read from those journals: the deal date and
+-- the period they placed the deal in (so the view pro-rates exactly when, and
+-- for the deal, the consolidation does: the treatment, the deal document and
+-- deal_period_holds() are decided there once), and the one macro both journals
+-- call gives the removed fraction over the period's declared span
+-- (declared_periods()). The fraction is one per (group, entity, period) and
+-- applies to every account of the entity, the Declared Allocation Account the
+-- CTB never holds included, so the allocation legs still net to zero; the
+-- journals' per-account lines could not give that (an account without a trial
+-- balance row has no line, and a line under materiality_floor() is dropped).
+-- Outside a deal period no journal line exists and period_fraction is 1.0.
+--
+-- Closing periods (konsol#757 review M2; konsolidat#259-1, decided by Deepak
+-- Pai, 6 Oct 2026: the year-end close moves amounts already translated and
+-- creates no exchange difference). On a P&L key's close row the core sets
+--   translated = (local + the year's local so far) x rate - the year's
+--                translated so far
+-- (consolidation_core.sql, close_pnl: the adjustment rides in
+-- retranslation_amount), so the key's translated year returns to zero. The view
+-- applies the same formula to its own rows: on a row of a P&L account in a
+-- Closing-type period (epm_staging.fiscal_periods) close_adjustment = the
+-- year's booked_local so far x translation_rate - the year's booked_local x
+-- rate so far, over the same (group, scenario, entity, dimension, member,
+-- account) in earlier periods of the fiscal year. Summed over the members of
+-- an account it equals the CTB's adjustment for the account, so booked ties on
+-- the close row too (assert_cost_allocation_group_pnl_booked_ties_to_ctb, no
+-- period excluded) and each member's booked P&L nets to 0 through the close
+-- (assert_cost_allocation_group_pnl_year_end_close_nets_to_zero). Booked only:
+-- no run posts in a Closing period, an allocation line is never reversed by
+-- the close, so allocated translates at the row's rate and keeps the year's
+-- reallocation on each member. The window reads the view's own prior rows:
+-- gold_cost_allocation_pnl holds every period the scenario trial balance holds
+-- for a year a run allocates in, so the year is complete.
+--
 -- Groups: one row set per consolidation_group the CTB consolidates the entity
 -- into (the core's per-ancestor fan-out), so an entity in two hierarchies is in
 -- both groups' views, each in that group's currency at that group's share.
@@ -59,21 +100,28 @@
 --
 -- Amounts: booked_local / allocated_local / after_local are the entity's,
 -- Decimal(38,16), copied. booked_amount / allocated_amount / after_amount are
--- the group's: local x translation_rate x group_share, Float64 as the CTB's
--- translated amounts are, and named after konsol's Measures (a K.EPM read builds
--- sum(<measure name>)). Per entity and period the allocation lines net to zero
--- in entity currency (assert_cost_allocation_pnl_conserved); translated at one
--- rate per account and one share, they net to zero here too when the touched
+-- the group's, Float64 as the CTB's translated amounts are, and named after
+-- konsol's Measures (a K.EPM read builds sum(<measure name>)):
+--   booked_amount    = (booked_local x translation_rate + close_adjustment)
+--                      x group_share x period_fraction
+--   allocated_amount = allocated_local x translation_rate x group_share x period_fraction
+--   after_amount     = booked_amount + allocated_amount
+-- Per entity and period the allocation lines net to zero in entity currency
+-- (assert_cost_allocation_pnl_conserved); translated at one rate per account,
+-- one share and one fraction, they net to zero here too when the touched
 -- accounts share a rate, so the group total is unchanged
 -- (assert_cost_allocation_group_pnl_conserved, within materiality_floor()), and
--- booked ties to the CTB's group_amount account by account
+-- booked ties to the group's figure for the account, the CTB's group_amount
+-- plus the journals' pro-rating lines, account by account
 -- (assert_cost_allocation_group_pnl_booked_ties_to_ctb).
 --
--- join_use_nulls=0: the two LEFT JOINs below carry presence flags
--- (has_account_rate; the chart's fx_method reads '' on a miss, which is the
--- closing rate, as the core treats an undeclared account). The entity-period
--- facts are an INNER JOIN on purpose: an entity the CTB does not consolidate
--- gets no row, and the two tests above say which and why.
+-- join_use_nulls=0: the LEFT JOINs below carry presence flags or read a default
+-- that is the right value (has_account_rate; the chart's fx_method reads '' on
+-- a miss, which is the closing rate, as the core treats an undeclared account;
+-- a deal-fraction miss reads removed 0, so period_fraction is 1.0; a chart miss
+-- reads is_pnl 0, so no close adjustment). The entity-period facts are an INNER
+-- JOIN on purpose: an entity the CTB does not consolidate gets no row, and the
+-- two tests above say which and why.
 -- Fixtures: dbt_project/test_fixtures/assert_cost_allocation_group_pnl_*.sql.
 
 {%- set dims = get_budget_dimensions() %}
@@ -159,8 +207,84 @@ ctb_account_rate as (
 ),
 
 chart as (
-    select main_account_id, fx_method
+    select main_account_id, fx_method, is_pnl
     from {{ ref('silver_main_accounts') }}
+),
+
+-- the declared span of every calendar period (UInt16 keys)
+declared as (
+    select dp.fiscal_year as fiscal_year, dp.fiscal_period as fiscal_period, dp.start_date as start_date, dp.end_date as end_date
+    from {{ declared_periods() }} as dp
+),
+
+-- the deal periods the consolidation pro-rated, read back from the journals'
+-- lines: the deal date they carry and the period they posted it in
+acquisition_deals as (
+    select
+        consolidation_group,
+        data_area_id,
+        toUInt16(fiscal_year) as deal_year,
+        toUInt16(fiscal_period) as deal_period,
+        any(acquisition_date) as deal_date
+    from {{ ref('gold_acquisition_adjustments') }}
+    where adjustment_type = 'pnl_proration'
+    group by consolidation_group, data_area_id, deal_year, deal_period
+),
+
+disposal_deals as (
+    select
+        consolidation_group,
+        data_area_id,
+        toUInt16(fiscal_year) as deal_year,
+        toUInt16(fiscal_period) as deal_period,
+        any(disposal_date) as deal_date
+    from {{ ref('gold_business_disposal_journal') }}
+    where account_role = 'post_disposal_pnl'
+    group by consolidation_group, data_area_id, deal_year, deal_period
+),
+
+-- the share of the deal period the group did NOT hold the entity, by the one
+-- macro the journals call, over the period's declared span; summed when an
+-- entity was bought and sold in one period
+deal_fractions as (
+    select
+        consolidation_group,
+        data_area_id,
+        deal_year as fiscal_year,
+        toUInt8(deal_period) as fiscal_period,
+        sum(removed) as removed_fraction
+    from (
+        select
+            a.consolidation_group as consolidation_group,
+            a.data_area_id as data_area_id,
+            a.deal_year as deal_year,
+            a.deal_period as deal_period,
+            {{ partial_period_removed_fraction('acquisition', 'a.deal_date', 'd.start_date', 'd.end_date') }} as removed
+        from acquisition_deals as a
+        inner join declared as d
+            on d.fiscal_year = a.deal_year
+            and d.fiscal_period = a.deal_period
+
+        union all
+
+        select
+            s.consolidation_group as consolidation_group,
+            s.data_area_id as data_area_id,
+            s.deal_year as deal_year,
+            s.deal_period as deal_period,
+            {{ partial_period_removed_fraction('disposal', 's.deal_date', 'd.start_date', 'd.end_date') }} as removed
+        from disposal_deals as s
+        inner join declared as d
+            on d.fiscal_year = s.deal_year
+            and d.fiscal_period = s.deal_period
+    )
+    group by consolidation_group, data_area_id, deal_year, deal_period
+),
+
+closing_periods as (
+    select toUInt16(fiscal_year) as fiscal_year, toUInt8(fiscal_period) as fiscal_period
+    from {{ source('epm_staging', 'fiscal_periods') }}
+    where period_type = 'Closing'
 ),
 
 -- every allocated row, once per group that consolidates its entity in its period
@@ -207,6 +331,7 @@ rated as (
         f.consolidation_method as consolidation_method,
         f.ownership_pct as ownership_pct,
         f.group_share as group_share,
+        toFloat64(1.0) - df.removed_fraction as period_fraction,
         f.booked as booked,
         f.allocated as allocated,
         f.after as after,
@@ -219,7 +344,9 @@ rated as (
         multiIf(
             ar.has_account_rate = 1, 'account',
             ma.fx_method = 'historical', 'unresolved',
-            'entity_period') as rate_source
+            'entity_period') as rate_source,
+        toUInt8(ma.is_pnl = 1
+                and (f.fiscal_year, f.fiscal_period) in (select fiscal_year, fiscal_period from closing_periods)) as is_pnl_close_row
     from fanned as f
     left join ctb_account_rate as ar
         on ar.consolidation_group = f.consolidation_group
@@ -229,6 +356,32 @@ rated as (
         and ar.main_account = f.main_account
     left join chart as ma
         on ma.main_account_id = f.main_account
+    left join deal_fractions as df
+        on df.consolidation_group = f.consolidation_group
+        and df.data_area_id = f.data_area_id
+        and df.fiscal_year = f.fiscal_year
+        and df.fiscal_period = f.fiscal_period
+),
+
+-- the year-end close, as the core closes a P&L key (konsolidat#259-1): on a
+-- Closing-period row the booked year so far is re-expressed at the close row's
+-- rate, so the key's translated year nets to zero
+closed as (
+    select
+        *,
+        if(
+            is_pnl_close_row = 1,
+            ifNull(sum(toFloat64(booked)) over key_year_before, toFloat64(0)) * translation_rate
+                - ifNull(sum(toFloat64(booked) * translation_rate) over key_year_before, toFloat64(0)),
+            toFloat64(0)
+        ) as close_adjustment
+    from rated
+    window
+        key_year_before as (
+            partition by consolidation_group, scenario_id, data_area_id, fiscal_year, allocation_dimension, member, main_account
+            order by fiscal_period
+            rows between unbounded preceding and 1 preceding
+        )
 )
 
 select
@@ -248,16 +401,19 @@ select
     consolidation_method,
     ownership_pct,
     group_share,
+    period_fraction,
     translation_rate,
     rate_source,
+    close_adjustment,
     booked as booked_local,
     allocated as allocated_local,
     after as after_local,
-    toFloat64(booked) * translation_rate * group_share as booked_amount,
-    toFloat64(allocated) * translation_rate * group_share as allocated_amount,
-    toFloat64(after) * translation_rate * group_share as after_amount,
+    (toFloat64(booked) * translation_rate + close_adjustment) * group_share * period_fraction as booked_amount,
+    toFloat64(allocated) * translation_rate * group_share * period_fraction as allocated_amount,
+    (toFloat64(booked) * translation_rate + close_adjustment) * group_share * period_fraction
+        + toFloat64(allocated) * translation_rate * group_share * period_fraction as after_amount,
     runs
-from rated
+from closed
 -- a historical-rate account with no CTB row: named by
 -- assert_cost_allocation_group_pnl_entity_resolved, never translated at 0
 where rate_source != 'unresolved'
