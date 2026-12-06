@@ -11,13 +11,14 @@
 -- silent one: nothing said WHICH account or WHICH period translated at the wrong
 -- rate.
 --
--- Division of labour with assert_equity_rate_coverage: that test answers "this
--- entity node has no equity rates AT ALL" (and names rates keyed to a non-node),
--- which is an entity-level master-data gap. It never mentions an account or a
--- period. This test answers the finer question the declaration creates: "this
--- account declares historical, and no rate covers THIS period". An entity can pass
--- that test — it has rates — and still be named here for the periods before its
--- first tranche.
+-- This is the ONE coverage test (konsolidat#294, option A, Deepak Pai, 27 Nov
+-- 2026). assert_equity_rate_coverage, which asked "does this entity node have any
+-- rate for its group" with no account, period or currency, was retired: keyed
+-- coarser than the model it passed over a (group, currency) gap. Its one clause
+-- the model's keys do not imply, a rate keyed to a (group, entity) pair that is
+-- no node, lives on as assert_equity_rate_matches_a_node. This test answers the
+-- question the declaration creates: "this account declares historical, and no
+-- rate covers THIS period, in THIS currency".
 --
 -- Coverage is resolved EXACTLY the way translation resolves the rate, or the test
 -- would disagree with the numbers (gold_consolidated_trial_balance, the `hr` ASOF
@@ -49,7 +50,7 @@
 -- ever looks at a historical rate. Requiring a rate there made every single-currency site warn
 -- on every build. The same two columns decide it here, so test and model cannot disagree.
 --
--- Severity warn, matching assert_equity_rate_coverage: a declared account with no
+-- Severity warn, as assert_equity_rate_matches_a_node: a declared account with no
 -- rate is master data with a defined fallback, not a broken ledger. It must name the
 -- gap precisely enough to act on, which is what the message does.
 

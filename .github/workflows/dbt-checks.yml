@@ -13,9 +13,13 @@ on:
       - 'tests/test_consolidation_core_thread_cap.py'
       - 'tests/test_consolidation_core_exits_relation.py'
       - 'tests/test_budget_ownership_exits_model.py'
+      - 'tests/test_hierarchy_node_tests_scope.py'
       - 'tests/test_no_shipped_dimensions.py'
       - 'tests/test_no_month_period_macro.py'
       - 'tests/test_caddy_excel_addin.py'
+      - 'tests/test_no_ytd_net_amount_measure.py'
+      - 'scripts/build_pnl_excel.py'
+      - 'excel/Open_EPM_PnL.xlsx'
       - 'docker/caddy/Caddyfile'
       - 'docker/demo/Caddyfile*'
       - 'tests/test_budget_models_read_no_erp.py'
@@ -45,9 +49,7 @@ on:
       - 'scripts/fixture_gate.py'
       - 'tests/test_ci_full_build.py'
       - 'tests/integration/**'
-      - 'scripts/report_subsections.py'
-      - 'scripts/build_consolidation_report.py'
-      - 'tests/test_report_subsections.py'
+      - 'tests/test_report_script_retired.py'
       - 'tests/test_gold_domain_coverage.py'
   pull_request:
     paths:
@@ -60,9 +62,13 @@ on:
       - 'tests/test_consolidation_core_thread_cap.py'
       - 'tests/test_consolidation_core_exits_relation.py'
       - 'tests/test_budget_ownership_exits_model.py'
+      - 'tests/test_hierarchy_node_tests_scope.py'
       - 'tests/test_no_shipped_dimensions.py'
       - 'tests/test_no_month_period_macro.py'
       - 'tests/test_caddy_excel_addin.py'
+      - 'tests/test_no_ytd_net_amount_measure.py'
+      - 'scripts/build_pnl_excel.py'
+      - 'excel/Open_EPM_PnL.xlsx'
       - 'docker/caddy/Caddyfile'
       - 'docker/demo/Caddyfile*'
       - 'tests/test_budget_models_read_no_erp.py'
@@ -92,9 +98,7 @@ on:
       - 'scripts/fixture_gate.py'
       - 'tests/test_ci_full_build.py'
       - 'tests/integration/**'
-      - 'scripts/report_subsections.py'
-      - 'scripts/build_consolidation_report.py'
-      - 'tests/test_report_subsections.py'
+      - 'tests/test_report_script_retired.py'
       - 'tests/test_gold_domain_coverage.py'
   workflow_dispatch:
 
@@ -149,6 +153,13 @@ jobs:
       - name: budget ownership exits model
         run: python -m unittest -v tests.test_budget_ownership_exits_model
 
+      # konsol#657 review (MAJOR 1): the shared hierarchy-node tests stay in the
+      # reporting and full builds (which exclude the isolated allocation
+      # domain), and the allocated P&L rollup has its own copies in that
+      # domain (dbt ls, no connection).
+      - name: hierarchy-node tests are listed where their builds run
+        run: python -m unittest -v tests.test_hierarchy_node_tests_scope
+
   contract-tests:
     name: warehouse contract tests
     runs-on: ubuntu-latest
@@ -177,6 +188,11 @@ jobs:
       # functions.json carries CORS and the K.* names register on Excel web.
       - name: every Caddy site serves the Excel add-in headers
         run: python -m unittest -v tests.test_caddy_excel_addin
+      # konsolidat#302 (decided by Deepak Pai, 27 Nov 2026): the Measure
+      # ytd_net_amount is cumulative_balance; the workbook generator and the
+      # shipped workbook name the new one. The dbt column keeps its name.
+      - name: workbook generator and shipped workbook read cumulative_balance
+        run: python -m unittest -v tests.test_no_ytd_net_amount_measure
       # konsol#348 S3 (B1, QB1 b): the budget and variance models read no ERP
       # model or source; the budget enters through konsol's two tables only.
       - name: budget and variance models read no ERP
@@ -298,11 +314,10 @@ jobs:
       # zero-dimension case (konsolidat#220) and fails on a skipped test.
       - name: full-build job builds everything and fails on a skip
         run: python -m unittest -v tests.test_ci_full_build
-      # konsolidat#185: the consolidation report takes its sub-sections from
-      # the chart's declared sub_section, and names every account it had to
-      # place by account-number prefix instead.
-      - name: report sub-sections come from the chart, not the account number
-        run: python -m unittest -v tests.test_report_subsections
+      # konsolidat#169 + #170 (decided by Deepak Pai, 27 Nov 2026): the
+      # consolidation report script is retired; nothing may name it again.
+      - name: the consolidation report script stays retired
+        run: python -m unittest -v tests.test_report_script_retired
 
   full-build:
     name: full build + assertions on a throwaway ClickHouse

@@ -14,9 +14,9 @@
     account is simply never applied and the balance quietly falls back to the
     closing rate. Silent is the problem. This names the declaration instead.
 
-    Error, not warn. assert_equity_rate_coverage warns because every row it
-    returns is master data with a defined fallback (equity with no historical
-    rate translates at closing, which is a decision, not a mistake). A
+    Error, not warn. assert_declared_historical_has_a_rate warns because every
+    row it returns is master data with a defined fallback (equity with no
+    historical rate translates at closing, which is a decision, not a mistake). A
     historical declaration on a non-equity account has no such reading: it is
     a wrong declaration, and the fallback it lands on is not what the chart
     asked for. Nothing downstream can repair it, so the build should stop.

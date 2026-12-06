@@ -7,7 +7,7 @@
 -- the worked example's numbers are not met: Sales/ZZ6000 after 825 (expected 875) and
 -- Ops/ZZ6000 after 575 (expected 525). Each wrong row flags as one expected row the model
 -- lacks and one model row not expected: 4 rows.
--- tables epm_gold.gold_scenario_trial_balance, epm_gold.gold_cost_allocation_frozen, epm_silver.silver_main_accounts
+-- tables epm_gold.gold_scenario_trial_balance, epm_gold.gold_cost_allocation_frozen, epm_silver.silver_main_accounts, epm_silver.silver_entity_currencies
 INSERT INTO epm_staging.cost_allocation_runs (name, rule_set, method, allocation_dimension, receiver_account_mode, allocation_account, amounts_after_approval, data_area_id, scenario_id, fiscal_year, fiscal_period) VALUES
 ('ZZEP','ZZRS1','Step-Down','dim_cost_center','Sender''s Own Accounts','','Follow Latest Data','ZZE1','ZZSC',2026,1);
 INSERT INTO epm_staging.cost_allocation_run_accounts (parent, idx, main_account, declared_account) VALUES
@@ -22,6 +22,8 @@ INSERT INTO epm_staging.cost_allocation_coefficients (run, origin_member, step, 
 ('ZZEP','ZZHR',2,'ZZHR','ZZOP','ZZ Headcount','own',1,0.5);
 INSERT INTO epm_silver.silver_main_accounts (main_account_id, is_pnl) VALUES
 ('ZZ6000',1),('ZZ4000',1),('ZZ1000',0);
+INSERT INTO epm_silver.silver_entity_currencies (data_area_id, accounting_currency) VALUES
+('ZZE1','ZZC');
 INSERT INTO epm_gold.gold_scenario_trial_balance (scenario_id, data_area_id, fiscal_year, fiscal_period, main_account, dim_cost_center, currency, amount) VALUES
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZIT','ZZC',1000),
 ('ZZSC','ZZE1',2026,1,'ZZ6000','ZZHR','ZZC',400),
