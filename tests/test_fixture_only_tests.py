@@ -124,6 +124,7 @@ class RunnersEnableFixtureOnlyTests(unittest.TestCase):
                           "assert_cost_allocation_expected_values",
                           "assert_cost_allocation_frozen_no_idle_backfill",
                           "assert_cost_allocation_group_pnl_expected_values",
+                          "assert_cost_allocation_group_pnl_year_end_close_nets_to_zero",
                           "assert_cost_allocation_pnl_expected_values",
                           "assert_cost_allocation_pnl_year_to_date"})
 

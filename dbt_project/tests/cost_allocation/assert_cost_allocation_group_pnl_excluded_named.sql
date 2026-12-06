@@ -23,6 +23,11 @@
 --                         for the period, while the site declares at least one
 --                         group (a site with no group has no group view and
 --                         nothing to list).
+-- The reasons are tested in the order outside window, chain unresolved, equity,
+-- none: the resolution writes method none and chain 0 on a row outside the
+-- window and method none on one with no resolved path, so an entity is named
+-- for the cause, never for the method it was given as a consequence. The
+-- must_flag fixture carries one slice per reason (konsol#757 review m3).
 -- An entity the ownership consolidates but the CTB lacks is not here: that is
 -- an error, assert_cost_allocation_group_pnl_entity_resolved.
 -- Severity warn: nothing is wrong in the data; the figure is right and the
@@ -90,9 +95,9 @@ select
     a.fiscal_period as fiscal_period,
     multiIf(
         o.outside_ownership_window = 1, 'outside the ownership window: the group did not hold the entity in this period',
+        o.has_complete_chain = 0, 'ownership chain unresolved for the period (assert_ownership_chain_complete)',
         o.consolidation_method = 'equity', 'method equity: an associate is one line in the consolidation, not its accounts',
         o.consolidation_method = 'none', 'method none: the entity is not consolidated',
-        o.has_complete_chain = 0, 'ownership chain unresolved for the period (assert_ownership_chain_complete)',
         'not line-consolidated') as reason
 from allocated_actual as a
 inner join own as o
