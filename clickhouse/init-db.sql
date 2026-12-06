@@ -299,14 +299,16 @@ CREATE TABLE IF NOT EXISTS epm_staging.reporting_hierarchies (
 -- 'Whole period'|'Pro-rate by days'|'Stub trial balance') and its declared deal accounts
 -- (exit_gain_loss_account, konsolidat#335: where an Ownership Period end with no
 -- disposal and no successor posts its gain or loss; second to last column, as in
--- konsol; budget_exit_treatment, konsol#552, is last);
+-- konsol; budget_exit_treatment, konsol#552, is second to last;
+-- retained_interest_account, konsolidat#310 K2.1, is last);
 -- the acquisition and disposal journals read them and never assume a code.
 -- tests/test_deal_tables_ddl.py pins this body to konsol's.
 CREATE TABLE IF NOT EXISTS epm_gold.consolidation_groups (
     consolidation_group String, data_area_id String, entity_name String,
     reporting_currency String, ic_difference_account String DEFAULT '',
     ic_difference_tolerance Float64 DEFAULT 0,
-    nci_measurement String DEFAULT '', accounting_framework String DEFAULT '', framework_note String DEFAULT '', goodwill_treatment String DEFAULT '', goodwill_amortisation_years UInt16 DEFAULT 0, acquisition_costs_treatment String DEFAULT '', measurement_period String DEFAULT '', bargain_purchase String DEFAULT '', goodwill_account String DEFAULT '', fair_value_adjustment_account String DEFAULT '', investment_account String DEFAULT '', nci_account String DEFAULT '', bargain_purchase_gain_account String DEFAULT '', disposal_gain_loss_account String DEFAULT '', disposal_proceeds_account String DEFAULT '', goodwill_amortisation_expense_account String DEFAULT '', acquisition_costs_account String DEFAULT '', partial_period_treatment String DEFAULT '', exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT ''
+    nci_measurement String DEFAULT '', accounting_framework String DEFAULT '', framework_note String DEFAULT '', goodwill_treatment String DEFAULT '', goodwill_amortisation_years UInt16 DEFAULT 0, acquisition_costs_treatment String DEFAULT '', measurement_period String DEFAULT '', bargain_purchase String DEFAULT '', goodwill_account String DEFAULT '', fair_value_adjustment_account String DEFAULT '', investment_account String DEFAULT '', nci_account String DEFAULT '', bargain_purchase_gain_account String DEFAULT '', disposal_gain_loss_account String DEFAULT '', disposal_proceeds_account String DEFAULT '', goodwill_amortisation_expense_account String DEFAULT '', acquisition_costs_account String DEFAULT '', partial_period_treatment String DEFAULT '', exit_gain_loss_account String DEFAULT '', budget_exit_treatment String DEFAULT '',
+    retained_interest_account String DEFAULT ''
 ) ENGINE = MergeTree ORDER BY (consolidation_group, data_area_id);
 
 -- One row per (ancestor group, entity, link on one PATH between them), written
@@ -407,7 +409,7 @@ CREATE TABLE IF NOT EXISTS epm_staging.business_combination_acquired_balances (p
 CREATE TABLE IF NOT EXISTS epm_staging.business_combination_costs (parent String, idx UInt16, kind String, amount Float64, currency String, description String) ENGINE = MergeTree ORDER BY (parent, idx);
 -- konsolidat#198: the disposal documents (konsol's Business Disposal, submitted rows only): loss of control
 -- of an entity, its proceeds in group currency; the disposal journal derecognises the entity from this row.
-CREATE TABLE IF NOT EXISTS epm_staging.business_disposals (name String, consolidation_group String, disposed_entity String, disposal_date Date, share_disposed_pct Float64, retained_interest_pct Float64, proceeds_currency String, total_proceeds Float64, ownership_period String) ENGINE = MergeTree ORDER BY name;
+CREATE TABLE IF NOT EXISTS epm_staging.business_disposals (name String, consolidation_group String, disposed_entity String, disposal_date Date, share_disposed_pct Float64, retained_interest_pct Float64, proceeds_currency String, total_proceeds Float64, ownership_period String, retained_interest_fair_value Float64 DEFAULT 0, retained_interest_currency String DEFAULT '', retained_interest_method String DEFAULT '', retained_ownership_period String DEFAULT '') ENGINE = MergeTree ORDER BY name;
 -- konsolidat#198: proceeds lines of a Business Disposal (konsol, submitted rows only), one per component
 -- (Cash / Deferred / Contingent / Other), each in its own currency.
 CREATE TABLE IF NOT EXISTS epm_staging.business_disposal_proceeds (parent String, idx UInt16, component String, amount Float64, currency String, settlement_date Date, description String) ENGINE = MergeTree ORDER BY (parent, idx);
