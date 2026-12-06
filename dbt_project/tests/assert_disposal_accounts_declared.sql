@@ -68,6 +68,20 @@
 -- An entity with no ownership row at all is taken as held at 100%. One row per such disposal, whatever the root row
 -- declares. Fixtures: .partial_share, .held_below_100, .partly_owned_nci_blank (.must_flag); .partly_owned_full_sale passes.
 --
+-- Retained interest (konsolidat#310 K2.5; decided 5 Dec 2026 by Deepak Pai): a disposal that keeps a stake is judged,
+-- no longer refused outright. One row per problem, each with its field, the value found and the reason:
+--   share_disposed_pct          share disposed + retained interest must equal the holding at the disposal date (the
+--                               tolerance of the whole-holding check; retained 0 gives the old rule). Fixtures:
+--                               .partial_share (retained 0), .retained_share_mismatch (both .must_flag)
+--   retained_interest_method    retained > 0 with a method other than 'equity' or 'none', or a method declared with
+--                               retained 0. Fixtures: .retained_method_invalid, .retained_method_without_stake
+--   retained_interest_account   retained > 0 and the group root's retained_interest_account is blank ('missing') or not a
+--                               Published posting account of the chart. The stake posts there for the equity method and
+--                               IFRS 9 alike (decided 5 Dec 2026). Fixtures: .retained_account_blank,
+--                               .retained_account_not_posting
+--   partial_period_treatment    the #347 refusal above, also when a stake is kept. Fixture: .pro_rate_retained_mid_period
+-- Valid case that passes: .retained_stake. Not checked: a conflicting root method declaration, because the root declares
+-- no method (retained_interest_method lives on the disposal alone).
 -- Not checked here: the acquisition journal's accounts and policies are assert_acquisition_accounts_declared's.
 with root as (
     select
@@ -78,7 +92,8 @@ with root as (
         any(nci_account) as nci_account,
         any(disposal_proceeds_account) as disposal_proceeds_account,
         any(disposal_gain_loss_account) as disposal_gain_loss_account,
-        any(partial_period_treatment) as partial_period_treatment
+        any(partial_period_treatment) as partial_period_treatment,
+        any(retained_interest_account) as retained_interest_account
     from {{ source('epm_gold', 'consolidation_groups') }}
     where data_area_id = ''
     group by consolidation_group
@@ -311,6 +326,7 @@ deals_base as (
         bd.disposal_date as disposal_date,
         toFloat64(bd.share_disposed_pct) as share_disposed_pct,
         toFloat64(bd.retained_interest_pct) as retained_interest_pct,
+        bd.retained_interest_method as retained_interest_method,
         toUInt64(coalesce(dp.n_periods, 0)) as n_periods,
         dp.period_end as period_end,
         -- no ownership row: taken as held at 100%, so a share below 100 is still refused
@@ -350,10 +366,14 @@ deals as (
         d.disposal_date as disposal_date,
         d.share_disposed_pct as share_disposed_pct,
         d.retained_interest_pct as retained_interest_pct,
+        d.retained_interest_method as retained_interest_method,
         d.n_periods as n_periods,
         d.period_end as period_end,
-        toUInt8(abs(d.share_disposed_pct - d.holding_pct) > 0.000001
-                or d.retained_interest_pct > 0.0) as is_refused,
+        -- K2.5 check 1: what is sold plus what is kept is the holding (retained 0 is the old whole-holding test)
+        toUInt8(abs(d.share_disposed_pct + d.retained_interest_pct - d.holding_pct) > 0.000001) as is_refused,
+        -- K2.5 check 2: a stake kept needs method 'equity' or 'none'; a method with no stake kept is a contradiction
+        toUInt8((d.retained_interest_pct > 0.0 and d.retained_interest_method not in ('equity', 'none'))
+                or (d.retained_interest_pct <= 0.0 and d.retained_interest_method != '')) as is_retained_method_refused,
         toUInt8(d.holding_pct < 100.0 - 0.000001) as is_partly_owned,
         d.holding_pct as holding_pct,
         d.is_joint_operation as is_joint_operation,
@@ -374,7 +394,9 @@ deals as (
         coalesce(r.nci_account, '') as nci_account,
         coalesce(r.disposal_proceeds_account, '') as disposal_proceeds_account,
         coalesce(r.disposal_gain_loss_account, '') as disposal_gain_loss_account,
-        coalesce(r.partial_period_treatment, '') as partial_period_treatment
+        coalesce(r.partial_period_treatment, '') as partial_period_treatment,
+        coalesce(r.retained_interest_account, '') as retained_interest_account,
+        toUInt8(d.retained_interest_pct > 0.0 and coalesce(r.n_root, 0) > 0) as retained_account_needed
     from deals_base as d
     left join root as r
         on r.consolidation_group = d.consolidation_group
@@ -398,7 +420,8 @@ checks as (
          'disposal_gain_loss_account', 'disposal_proceeds_account',
          'goodwill_account', 'fair_value_adjustment_account', 'nci_account',
          'share_disposed_pct', 'partial_period_treatment', 'consolidation_method', 'business_combination',
-         'held_through', 'same_period_event'] as field,
+         'held_through', 'same_period_event',
+         'retained_interest_method', 'retained_interest_account'] as field,
         [if(has_root = 1, 'declared', ''), if(n_periods > 0, 'declared', ''),
          disposal_gain_loss_account, disposal_proceeds_account,
          goodwill_account, fair_value_adjustment_account, nci_account,
@@ -407,7 +430,9 @@ checks as (
          if(is_joint_operation = 1, 'proportional', 'not proportional'),
          if(has_combination = 1, 'declared', 'none in this group for the holding sold'),
          combination_ancestors,
-         same_period_events] as value,
+         same_period_events,
+         if(retained_interest_method = '', '(blank)', retained_interest_method),
+         retained_interest_account] as value,
         [toUInt8(1), toUInt8(1),
          has_root, has_root,
          has_root, has_root,
@@ -417,16 +442,20 @@ checks as (
          is_joint_operation,
          is_partly_owned_legacy,
          is_held_through,
-         toUInt8(same_period_events != '')] as required,
+         toUInt8(same_period_events != ''),
+         is_retained_method_refused,
+         retained_account_needed] as required,
         [0, 0,
          1, 1,
          1, 1, 1,
-         0, 0, 0, 0, 0, 0] as is_account,
+         0, 0, 0, 0, 0, 0,
+         0, 1] as is_account,
         -- the partly-owned / partial-disposal refusal (row J12): the value is present, the disposal is still refused
         [0, 0,
          0, 0,
          0, 0, 0,
-         1, 1, 1, 1, 1, 1] as is_refusal
+         1, 1, 1, 1, 1, 1,
+         1, 0] as is_refusal
 ),
 
 judged as (
@@ -444,7 +473,8 @@ judged as (
             c.is_refusal = 1 and c.field = 'held_through', concat('held through ', c.value, '''s Business Combination; a disposal of an indirectly held entity is not supported yet: the NCI at acquisition is booked on ', c.value, '''s rows, which the disposal journal does not read (konsolidat#310)'),
             c.is_refusal = 1 and c.field = 'same_period_event', concat(c.value, ' falls in the same period as this disposal: the disposal and exit journals count in whole periods, so they cannot tell two holdings of one entity apart inside one period, and a later derecognition would miss the NCI of the holding re-acquired there. This disposal is refused whether or not a later disposal is posted: date the re-acquisition, or the other disposal, in a later period (konsolidat#310)'),
             c.is_refusal = 1 and c.field = 'partial_period_treatment', 'disposal of a partly owned subsidiary mid-period under Pro-rate by days is not implemented until konsolidat#347: the NCI attribution ignores pro-rating',
-            c.is_refusal = 1, 'a partial disposal or a retained interest is not implemented: only the sale of the group''s whole holding is (konsolidat#310)',
+            c.is_refusal = 1 and c.field = 'retained_interest_method', concat('retained_interest_method ', c.value, ' does not fit the stake kept: a retained interest above 0 needs the method ''equity'' or ''none'' (IFRS 9), and a disposal that keeps nothing declares no method (konsolidat#310 K2.5)'),
+            c.is_refusal = 1, concat('share_disposed_pct plus retained_interest_pct must equal the holding at the disposal date: ', c.value, ' (konsolidat#310 K2.5)'),
             c.value = '', 'missing',
             c.is_account = 1 and coalesce(ch.main_account_id, '') = '', 'not a posting account of the chart',
             ''
