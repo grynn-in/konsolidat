@@ -139,7 +139,10 @@
 -- that is the right value (has_account_rate; the chart's fx_method reads '' on
 -- a miss, which is the closing rate, as the core treats an undeclared account;
 -- a deal-fraction miss reads removed 0, so period_fraction is 1.0; a chart miss
--- reads is_pnl 0 and a close-mark miss reads 0, so no close adjustment). The
+-- reads is_pnl 0, so no close adjustment). The close mark is read with IN, not
+-- a LEFT JOIN: a LEFT JOIN on a subquery whose flag is a constant gave every
+-- unmatched row the constant, 1, in CI's ClickHouse (run 47612077143: P2
+-- carried a close adjustment), and an IN has no default to read. The
 -- entity-period facts are an INNER
 -- JOIN on purpose: an entity the CTB does not consolidate gets no row, and the
 -- two tests above say which and why.
@@ -310,8 +313,7 @@ close_marks as (
         data_area_id,
         toUInt16(fiscal_year) as fiscal_year,
         toUInt8(fiscal_period) as fiscal_period,
-        main_account,
-        toUInt8(1) as is_year_end_close
+        main_account
     from {{ ref('gold_trial_balance_by_partner') }}
     where is_year_end_close = 1
     group by data_area_id, fiscal_year, fiscal_period, main_account
@@ -375,7 +377,9 @@ rated as (
             ar.has_account_rate = 1, 'account',
             ma.fx_method = 'historical', 'unresolved',
             'entity_period') as rate_source,
-        toUInt8(ma.is_pnl = 1 and cm.is_year_end_close = 1) as is_pnl_close_row
+        toUInt8(ma.is_pnl = 1
+                and (f.data_area_id, f.fiscal_year, f.fiscal_period, f.main_account)
+                    in (select data_area_id, fiscal_year, fiscal_period, main_account from close_marks)) as is_pnl_close_row
     from fanned as f
     left join ctb_account_rate as ar
         on ar.consolidation_group = f.consolidation_group
@@ -390,11 +394,6 @@ rated as (
         and df.data_area_id = f.data_area_id
         and df.fiscal_year = f.fiscal_year
         and df.fiscal_period = f.fiscal_period
-    left join close_marks as cm
-        on cm.data_area_id = f.data_area_id
-        and cm.fiscal_year = f.fiscal_year
-        and cm.fiscal_period = f.fiscal_period
-        and cm.main_account = f.main_account
 ),
 
 -- the year-end close, as the core closes a P&L key (konsolidat#259-1): on a
