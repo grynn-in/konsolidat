@@ -242,7 +242,9 @@ exit_combination as (
 ),
 
 {# PR #424 re-review round 2, finding 1, narrowed in round 3, finding 1 (standing rule, NOT Deepak Pai's own pick): an
-   ancestor whose full Business Disposal in this group (retained interest 0) took E out is not a holding-through cause.
+   ancestor whose Business Disposal in this group took E out is not a holding-through cause, a stake kept or not
+   (konsolidat#310 K2.3: a disposal that keeps a stake posts the same lines 0-104 as a full one; before K2.3,
+   retained interest 0 only).
    The group sold the sub-group S and E left with it: S's disposal reverses the NCI at acquisition (line 104) and E's
    exit journal reverses E's NCI attribution. Only when E's OWN link did not end (own_link_ended = 0, ownership_exits):
    end_date is the latest end on E's whole chain, so a date or period match also cleared S when E's own link ended
@@ -262,7 +264,6 @@ exit_ancestor_disposed as (
     inner join {{ source('epm_staging', 'business_disposals') }} as bd
         on bd.consolidation_group = x.consolidation_group
     where x.own_link_ended = 0
-      and toFloat64(bd.retained_interest_pct) <= 0.0
       and bd.disposed_entity != x.data_area_id
       and bd.disposal_date <= x.exit_date
       and bd.disposal_date > st.stint_start

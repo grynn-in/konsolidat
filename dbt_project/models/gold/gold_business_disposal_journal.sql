@@ -24,10 +24,18 @@
    root row, or whose date is outside the declared calendar, posts nothing
    here (row J7's guard names it).
 
-   In scope: the full disposal, retained_interest_pct = 0 (loss of control
-   with nothing kept). A disposal that keeps an interest posts NOTHING here:
-   the remeasurement of the retained interest is out of scope (design §5,
-   §7) and is to be named by a warning test, not posted wrong.
+   In scope: every loss of control, with nothing kept (retained_interest_pct
+   = 0) or with a stake kept (retained_interest_pct > 0; konsolidat#310 K2.3,
+   Q3 B, decided 5 Dec 2026 by Deepak Pai). A disposal that keeps a stake
+   derecognises the WHOLE subsidiary exactly as a full sale does (lines (0) to
+   (4) below: IFRS 10.25(a), B98(a)) and recognises the stake kept at its fair
+   value at the date control is lost (line (106): IFRS 10.25(b),
+   B98(b)(iii)); that fair value is the stake's cost on initial recognition
+   as an associate or joint venture (IAS 28.32) or as a financial asset
+   (IFRS 9). The gain or loss (6) absorbs it. Rejected (same decision):
+   posting an 'equity' stake on EQ_INVEST, as the earlier plan said; both
+   methods post to the root's declared retained_interest_account. Before
+   K2.3 a disposal that kept a stake posted NOTHING here.
 
    The lines, from what the group carries for the entity through the
    disposal period. Lines (0) to (4) are the macro carried_amounts(), the
@@ -75,10 +83,30 @@
                         (or the header's total_proceeds, group currency, when
                         the document has no lines); the account the group
                         settles deal cash through (design §1)
+     (106) retained_interest  a disposal that keeps a stake: Dr the root's
+                        retained_interest_account by retained_interest_fair_value,
+                        stated in retained_interest_currency and translated at the
+                        disposal period's governed Closing rate (the pair
+                        assert_deal_rate_resolved checks), for
+                        retained_interest_method 'equity' and 'none' alike. No
+                        line when nothing is kept. A stake kept with no declared
+                        retained_interest_account, or in a currency with no rate,
+                        stops the disposal: it posts NOTHING, never a journal
+                        without the stake (that gain would be short by the
+                        stake's whole fair value). assert_disposal_accounts_declared
+                        and assert_deal_rate_resolved name the cause, and
+                        assert_disposal_gain_loss_exists names the disposal.
+                        Not here: the equity-method share of the associate's
+                        result from the day after the disposal to the end of
+                        the disposal period (IAS 28 applies from the date
+                        significant influence starts);
+                        assert_retained_associate_share_after_disposal warns on
+                        it. Later periods and a later exit of the stake are
+                        konsolidat#310 K2.4.
      (6) gain_loss      disposal_gain_loss_account (P&L): -(sum of every
-                        other line), so a credit is a gain: proceeds - (net
-                        assets + goodwill + FVA - NCI) + the group's CTA
-                        recycled.
+                        other line), so a credit is a gain: proceeds + the
+                        fair value of any stake kept - (net assets + goodwill
+                        + FVA - NCI) + the group's CTA recycled (IFRS 10.B98(d)).
 
    The window (PR #424 review finding 1): lines (0) to (4) sum what was carried from the first period after the
    previous derecognition of (G, E), a Business Disposal or a bare exit (macro disposal_window_starts()), so a
@@ -157,23 +185,22 @@
                         added to the consolidated amount.
 
    line_no: 0 for every derecognised line, 101 goodwill, 102 fva, 103 cta,
-   104 nci, 105 post_disposal_pnl, 110 + idx for a proceeds line (110 for
-   the header figure), 199 gain_loss. #}
+   104 nci, 105 post_disposal_pnl, 106 retained_interest, 110 + idx for a
+   proceeds line (110 for the header figure), 199 gain_loss. #}
 
-{# the submitted disposals in scope: full disposals only (retained_interest_pct
-   = 0). Filtered here, on the source alone, so that no multi-join CTE below
-   carries a WHERE of its own (the old analyzer's predicate pushdown into a
-   rewritten multi-join is what a filtered CTE invites). #}
-with full_disposals as (
+{# the submitted disposals: every one, a stake kept or not (konsolidat#310 K2.3; before, full disposals only) #}
+with submitted_disposals as (
     select
         name,
         consolidation_group,
         disposed_entity,
         disposal_date,
         proceeds_currency,
-        total_proceeds
+        total_proceeds,
+        toFloat64(retained_interest_pct) as retained_interest_pct,
+        toFloat64(retained_interest_fair_value) as retained_interest_fair_value,
+        retained_interest_currency
     from {{ source('epm_staging', 'business_disposals') }}
-    where toFloat64(retained_interest_pct) <= 0.0
 ),
 
 {# the group's root row, aggregated with any() per column so that a
@@ -188,7 +215,8 @@ group_policy as (
         any(nci_account) as nci_account,
         any(disposal_proceeds_account) as disposal_proceeds_account,
         any(disposal_gain_loss_account) as disposal_gain_loss_account,
-        any(partial_period_treatment) as partial_period_treatment
+        any(partial_period_treatment) as partial_period_treatment,
+        any(retained_interest_account) as retained_interest_account
     from {{ source('epm_gold', 'consolidation_groups') }}
     where data_area_id = ''
     group by consolidation_group
@@ -204,7 +232,7 @@ disposal_period as (
         argMin(toUInt16(fp.fiscal_period), (toUInt16(fp.fiscal_year), toUInt16(fp.fiscal_period))) as fiscal_period,
         argMin(fp.start_date, (toUInt16(fp.fiscal_year), toUInt16(fp.fiscal_period))) as period_start,
         argMin(fp.end_date, (toUInt16(fp.fiscal_year), toUInt16(fp.fiscal_period))) as period_end
-    from full_disposals as bd
+    from submitted_disposals as bd
     cross join {{ source('epm_staging', 'fiscal_periods') }} as fp
     where {{ deal_period_holds('fp', 'bd.disposal_date') }}
     group by bd.name
@@ -240,8 +268,12 @@ disposals_all as (
         gp.nci_account as nci_account,
         gp.disposal_proceeds_account as proceeds_account,
         gp.disposal_gain_loss_account as gain_loss_account,
+        bd.retained_interest_pct as retained_interest_pct,
+        bd.retained_interest_fair_value as retained_interest_fair_value,
+        bd.retained_interest_currency as retained_interest_currency,
+        gp.retained_interest_account as retained_interest_account,
         concat('DSP-', bd.consolidation_group, '-', bd.disposed_entity, '-', toString(bd.disposal_date)) as journal_id
-    from full_disposals as bd
+    from submitted_disposals as bd
     inner join group_policy as gp
         on gp.consolidation_group = bd.consolidation_group
     inner join disposal_period as dp
@@ -294,7 +326,10 @@ unrated_proceeds as (
 {# the disposals that post (row J9): the entity's currency is rated (or is
    the group currency), no proceeds line is unrated, and a document with no
    lines has a rated header currency (or a zero header, which posts no
-   proceeds line anyway). Decided here once, by set membership on the rate
+   proceeds line anyway); and a disposal that keeps a stake (konsolidat#310
+   K2.3) has a declared retained_interest_account and a rated
+   retained_interest_currency (or the group currency), so line (106) cannot
+   be missing from a journal that posts. Decided here once, by set membership on the rate
    keys, so that the translation joins below cannot miss; everything below
    reads this set, so an unrated disposal has no line at all. The rate sets
    are IN-subqueries, not joins: ClickHouse inlines a WITH subquery at every
@@ -323,6 +358,10 @@ disposals as (
         d.nci_account as nci_account,
         d.proceeds_account as proceeds_account,
         d.gain_loss_account as gain_loss_account,
+        d.retained_interest_pct as retained_interest_pct,
+        d.retained_interest_fair_value as retained_interest_fair_value,
+        d.retained_interest_currency as retained_interest_currency,
+        d.retained_interest_account as retained_interest_account,
         d.journal_id as journal_id
     from disposals_all as d
     left join proceeds_line_count as lc
@@ -340,6 +379,18 @@ disposals as (
             or d.proceeds_currency = d.reporting_currency
             or (d.proceeds_currency, d.reporting_currency, d.rate_year, d.rate_period) in (
                 select from_currency, to_currency, fiscal_year, fiscal_period from closing_rates
+            )
+          )
+      and (
+            d.retained_interest_pct <= 0.0
+            or (
+                d.retained_interest_account != ''
+                and (
+                    d.retained_interest_currency = d.reporting_currency
+                    or (d.retained_interest_currency, d.reporting_currency, d.rate_year, d.rate_period) in (
+                        select from_currency, to_currency, fiscal_year, fiscal_period from closing_rates
+                    )
+                )
             )
           )
 ),
@@ -479,6 +530,33 @@ proceeds_raw as (
       and abs(hp.amount) > {{ materiality_floor() }}
 ),
 
+{# line (106): the stake kept, at its fair value translated from retained_interest_currency at the disposal
+   period's Closing rate, on the root's retained_interest_account, for 'equity' and 'none' alike (konsolidat#310 K2.3,
+   Q3 B; Deepak Pai, 5 Dec 2026). IFRS 10.25(b) and B98(b)(iii): the investment retained in the former subsidiary is
+   recognised at its fair value at the date control is lost; IAS 28.32: for an associate that fair value is its cost
+   on initial recognition. A fair value of 0 posts no line (assert_retained_interest_valued warns on it). #}
+retained_raw as (
+    select
+        d.deal as deal,
+        d.consolidation_group as consolidation_group,
+        d.data_area_id as data_area_id,
+        d.fiscal_year as fiscal_year,
+        d.fiscal_period as fiscal_period,
+        d.disposal_date as disposal_date,
+        d.journal_id as journal_id,
+        d.retained_interest_account as line_account,
+        d.retained_interest_fair_value * r.rate as line_amount,
+        toUInt16(106) as line_no,
+        'retained_interest' as account_role,
+        'Retained interest at fair value on loss of control' as default_name
+    from disposals as d
+    inner join disposal_rates as r
+        on r.deal = d.deal
+        and r.from_currency = d.retained_interest_currency
+    where d.retained_interest_pct > 0.0
+      and abs(d.retained_interest_fair_value * r.rate) > {{ materiality_floor() }}
+),
+
 {# chart names for the declared accounts; the default name when the chart
    lacks the code #}
 chart as (
@@ -520,6 +598,8 @@ carried_and_proceeds_raw as (
     select * from carried_raw
     union all
     select * from proceeds_raw
+    union all
+    select * from retained_raw
 ),
 
 fixed_lines as (

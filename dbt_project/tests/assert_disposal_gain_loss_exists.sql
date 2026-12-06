@@ -12,9 +12,12 @@
 --
 -- Flags a submitted disposal whose journal has no `gain_loss` line. Two causes, both worth the
 -- accountant's eye:
---   * a retained interest (retained_interest_pct > 0): the journal posts only full disposals; the
---     remeasurement of the interest kept is out of scope (design §5, §7) and must be booked as a
---     manual topside, so the disposal is NAMED here rather than posted wrong or silently skipped;
+--   * a stake kept (retained_interest_pct > 0) that the journal cannot value: since konsolidat#310 K2.3 the
+--     journal posts a disposal that keeps a stake, with the stake at fair value on line 106, but only when
+--     the root declares retained_interest_account and retained_interest_currency has a Closing rate; else
+--     it posts nothing rather than a journal without the stake (assert_disposal_accounts_declared and
+--     assert_deal_rate_resolved name the cause). Fixture .must_flag: no retained_interest_account declared.
+--     Before K2.3 every disposal that kept a stake was named here;
 --   * no posting at all: the group has no root row in consolidation_groups, or the disposal date is
 --     outside the declared calendar (row J7's guard names the missing declaration itself).
 -- A disposal whose proceeds equal the carrying amount to the cent has no gain_loss line either and

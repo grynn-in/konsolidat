@@ -28,10 +28,11 @@
 -- rate_period_map() (so a Closing period would ask for its year's last Regular period's rates, as every
 -- trial-balance translation does). A currency equal to the group currency translates at 1 and needs no rate.
 --
--- Scope follows the journals: every submitted Business Combination; a Business Disposal with
--- retained_interest_pct = 0 (a disposal that keeps an interest posts nothing and is named by
--- assert_disposal_gain_loss_exists); and, for a disposal that keeps a stake (konsolidat#310 K2.5), the pair
--- retained_interest_currency to the group currency (fixtures .retained_interest_currency.must_flag and
+-- Scope follows the journals: every submitted Business Combination; every submitted Business Disposal, a stake
+-- kept or not (konsolidat#310 K2.3: a disposal that keeps a stake posts its journal, so its entity, proceeds and
+-- header currencies need rates as a full disposal's do; before K2.3 only retained_interest_pct = 0 was read here.
+-- Fixture .retained_proceeds_unrated.must_flag); and, for a disposal that keeps a stake (konsolidat#310 K2.5), the
+-- pair retained_interest_currency to the group currency, which the journal's line 106 translates (fixtures .retained_interest_currency.must_flag and
 -- .retained_interest_currency_rated). A deal whose group has no root row or whose date is outside the declared
 -- calendar has no period to look a rate up for; assert_acquisition_accounts_declared names those.
 -- Reported: deal, kind ('business_combination' | 'business_disposal'), from_currency, to_currency, and the
@@ -134,7 +135,6 @@ deals as (
     left join {{ rate_period_map() }} as rpm
         on rpm.fiscal_year = dp.fiscal_year
         and rpm.fiscal_period = dp.fiscal_period
-    where toFloat64(bd.retained_interest_pct) <= 0.0
 ),
 
 -- konsolidat#310 K2.5: a disposal that keeps a stake values it at retained_interest_fair_value, stated in
