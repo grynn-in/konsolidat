@@ -67,6 +67,30 @@ class Where(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("no compiled SQL", problems[0])
 
+    def test_a_second_filter_for_the_same_test_is_refused(self):
+        # Round 3, finding 3 (b): the second `expect ... <column>=<value>` used to overwrite the first silently.
+        g = _gate()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "assert_disposal_accounts_declared.x.must_flag.sql")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("-- gate: expect assert_disposal_accounts_declared flag 1 field=held_through\n"
+                        "-- gate: expect assert_disposal_accounts_declared flag 1 field=business_combination\n"
+                        "INSERT INTO epm_staging.entities (data_area_id) VALUES ('ZZA');\n")
+            with self.assertRaises(SystemExit):
+                g.spec(path)
+
+    def test_a_column_the_test_does_not_return_is_a_problem_not_a_crash(self):
+        # Round 3, finding 3 (a): count_where raised out of run_fixture and aborted the shard.
+        g = _gate()
+        s = {"expect": [("t", "flag", 1)], "where": {"t": ("feild", "x")}}
+
+        def boom(sql, col, val):
+            raise RuntimeError("Code: 47. DB::Exception: Unknown expression identifier `feild`")
+        problems = g.where_problems(s, {"t": ("test", "fail", 1, "")}, {"t": "select 1"}, boom)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("feild", problems[0])
+        self.assertIn("could not count", problems[0])
+
     def test_a_wrong_count_is_left_to_judge(self):
         g = _gate()
         s = {"expect": [("t", "flag", 2)], "where": {"t": ("field", "x")}}
