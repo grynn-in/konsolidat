@@ -30,8 +30,8 @@
 -- Fixtures: .group_share (passes, +35) and .whole_cta.must_flag (a journal that recycled the whole +50).
 --
 -- PR #424 review finding 1: the CTA is summed from the journal's own lower bound, the macro
--- disposal_window_starts() (the period after the previous Business Disposal of the entity in the group, or the first
--- period out of its latest exit): what an earlier disposal or exit recycled is not owed again. A disposal after a
+-- disposal_window_starts() (the period after the previous Business Disposal of the entity in the group, or the period
+-- after its latest exit period): what an earlier disposal or exit recycled is not owed again. A disposal after a
 -- re-entry owes the CTA of the current holding only. Fixtures assert_disposal_hand_table.reentry_after_disposal and
 -- .reentry_after_exit expect this test to pass (CTA +40 each, not +80).
 with disposal_period as (

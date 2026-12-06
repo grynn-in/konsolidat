@@ -405,10 +405,11 @@ header_proceeds_rated as (
    carried_amounts() (konsolidat#310 Q3 B, decided 22 Nov 2026 by Deepak Pai: one rule, shared with
    gold_ownership_exit_journal; rejected A, fixing this journal in place, and C, a layer over the exit journal).
    Every period up to AND including the disposal period, by tuple, from the period disposal_window_starts() gives
-   (PR #424 review finding 1): the period after the previous Business Disposal of (G, E), or the first period out of
-   its latest exit, whichever is later. What an earlier disposal or exit journal reversed is not carried any more, so
+   (PR #424 review finding 1): the period after the previous Business Disposal of (G, E), or the period after its
+   latest exit period P_x (not its first period out: re-review finding 1, a year-end exit leaves P13/P14/P0 rows
+   carried), whichever is later. What an earlier disposal or exit journal reversed is not carried any more, so
    a disposal after a re-entry reverses the current holding only; with no earlier one, all history. Fixtures
-   assert_disposal_hand_table.reentry_after_disposal and .reentry_after_exit. The macro's goodwill reads the amortisation
+   assert_disposal_hand_table.reentry_after_disposal, .reentry_after_exit and .reentry_after_year_end_exit. The macro's goodwill reads the amortisation
    journal through the disposal period; that journal stops before it (row J5b), so this is the amortisation
    posted BEFORE the disposal period, as before. EQ_INVEST is not read (include_equity_method=false): line 105
    of this journal is the post-disposal P&L. Each line is posted on the account its source posted to: the

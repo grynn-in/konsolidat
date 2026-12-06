@@ -5,9 +5,14 @@
    disposal after a re-entry reverses only the current holding. The lower bound is the greatest of:
      - the period after the previous Business Disposal of (G, E) (its journal reversed everything up to and including
        its period);
-     - the first period out of the latest exit of (G, E) whose first period out is at or before P
-       (gold_ownership_exits: gold_ownership_exit_journal reversed everything up to the exit period, and the core
-       starts a new stint at the first period out).
+     - the period after the latest exit period of (G, E) before P (gold_ownership_exits.fiscal_year /
+       fiscal_period, P_x): gold_ownership_exit_journal reversed everything up to and including P_x.
+   Both bounds are a period + 1 in ord terms, exactly as gold_ownership_exit_journal's posting_exits.from_ord.
+   PR #424 re-review finding 1: the exit bound is P_x + 1, NOT the exit's first period out F. A link ended on a
+   year's last day is held through Closing P13, Adjustment P14 and the next Opening P0 (ownership_exits, 'Year
+   end'), so F is the next year's first Regular period while P_x is the year's last. The exit journal reverses
+   through P_x only, so a layer-1 row in P13, P14 or P0 is still carried after it; P_x + 1 (ord Y013) reads those
+   rows and F (ord (Y+1)001) skipped them. Fixture: assert_disposal_hand_table.reentry_after_year_end_exit.
    With neither, 0: all history, as before. gold_ownership_exit_journal bounds its own window the same way
    (posting_exits.from_ord).
 
@@ -54,12 +59,12 @@
         dw_previous_exit as (
             select
                 d.deal as deal,
-                toUInt32(max(toUInt32(x.out_fiscal_year) * 1000 + toUInt32(x.out_fiscal_period))) as exit_out_ord
+                toUInt32(max(toUInt32(x.fiscal_year) * 1000 + toUInt32(x.fiscal_period))) as previous_exit_ord
             from dw_disposals as d
             inner join {{ ref('gold_ownership_exits') }} as x
                 on x.consolidation_group = d.consolidation_group
                 and x.data_area_id = d.data_area_id
-            where toUInt32(x.out_fiscal_year) * 1000 + toUInt32(x.out_fiscal_period) <= d.disposal_ord
+            where toUInt32(x.fiscal_year) * 1000 + toUInt32(x.fiscal_period) < d.disposal_ord
             group by d.deal
         )
 
@@ -70,7 +75,7 @@
             d.disposal_ord as disposal_ord,
             toUInt32(greatest(
                 if(ifNull(pd.previous_disposal_ord, 0) = 0, toUInt32(0), toUInt32(ifNull(pd.previous_disposal_ord, 0) + 1)),
-                toUInt32(ifNull(px.exit_out_ord, 0))
+                if(ifNull(px.previous_exit_ord, 0) = 0, toUInt32(0), toUInt32(ifNull(px.previous_exit_ord, 0) + 1))
             )) as from_ord
         from dw_disposals as d
         left join dw_previous_disposal as pd
