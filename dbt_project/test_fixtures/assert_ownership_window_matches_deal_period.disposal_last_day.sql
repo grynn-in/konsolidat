@@ -5,6 +5,8 @@
 -- gate: expect assert_post_disposal_excluded pass
 -- gate: expect assert_ownership_chain_complete pass
 -- gate: expect assert_disposal_journal_balances pass
+-- konsolidat#310 K1.2: gold_business_disposal_journal reads gold_nci_attribution_journal through carried_amounts();
+-- named so it exists (empty): epm_gold.gold_nci_attribution_journal.
 -- konsolidat#171 / #252 (PR #345 review, finding 2): a full disposal dated on the LAST day of a fiscal year that
 -- declares a Closing P13 and an Adjustment P14 on that same day. April fiscal years as in .disposal_first_day.
 -- ZZG has held 100% of ZZD since 2020-01-01 and sells all of it on 2025-03-31, the last day of FY2024.

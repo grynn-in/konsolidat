@@ -142,108 +142,11 @@ posting_exits as (
     from exit_bounds
 ),
 
-equity_accounts as (
-    select main_account_id, max(is_equity) as is_equity, max(is_balance_sheet) as is_balance_sheet
-    from {{ ref('silver_main_accounts') }}
-    group by main_account_id
-),
-
 {# Every amount the group carries for (G, E) on the lines this journal reverses, by period, with the line it
-   becomes. Unioned first and joined to the exits once. #}
+   becomes: the carried_amounts() macro (konsolidat#310 Q3 B, one rule shared with
+   gold_business_disposal_journal). Unioned first and joined to the exits once. #}
 carried_sources as (
-    select
-        ctb.consolidation_group as consolidation_group,
-        ctb.data_area_id as data_area_id,
-        toUInt16(ctb.fiscal_year) as fiscal_year,
-        toUInt16(ctb.fiscal_period) as fiscal_period,
-        ctb.main_account as main_account,
-        ctb.account_name as account_name,
-        toFloat64(coalesce(ctb.group_amount, 0.0)) as amount,
-        toUInt16(0) as line_no,
-        'derecognised' as account_role
-    from {{ ref('gold_consolidated_trial_balance') }} as ctb
-    left join equity_accounts as ea
-        on ea.main_account_id = ctb.main_account
-    where ctb.is_balance_sheet = 1
-      and coalesce(ea.is_equity, 0) = 0
-
-    union all
-
-    select
-        j.consolidation_group,
-        j.data_area_id,
-        toUInt16(j.fiscal_year),
-        toUInt16(j.fiscal_period),
-        j.main_account,
-        j.account_name,
-        toFloat64(j.adjustment_amount),
-        multiIf(j.account_role = 'opening_balance', toUInt16(0), j.account_role = 'goodwill', toUInt16(101),
-                j.account_role = 'fva', toUInt16(102), toUInt16(104)),
-        if(j.account_role = 'opening_balance', 'derecognised', j.account_role)
-    from {{ ref('gold_business_combination_journal') }} as j
-    left join equity_accounts as ea
-        on ea.main_account_id = j.main_account
-    where j.account_role in ('goodwill', 'fva', 'nci')
-       or (j.account_role = 'opening_balance' and coalesce(ea.is_balance_sheet, 0) = 1 and coalesce(ea.is_equity, 0) = 0)
-
-    union all
-
-    select
-        a.consolidation_group,
-        a.data_area_id,
-        toUInt16(a.fiscal_year),
-        toUInt16(a.fiscal_period),
-        a.main_account,
-        a.account_name,
-        toFloat64(a.adjustment_amount),
-        toUInt16(101),
-        'goodwill'
-    from {{ ref('gold_goodwill_amortisation_journal') }} as a
-    where a.account_role = 'goodwill'
-
-    union all
-
-    select
-        fx.consolidation_group,
-        fx.data_area_id,
-        toUInt16(fx.fiscal_year),
-        toUInt16(fx.fiscal_period),
-        fx.main_account,
-        'CTA',
-        toFloat64(fx.cta_amount),
-        toUInt16(103),
-        'cta'
-    from {{ ref('gold_fx_revaluation') }} as fx
-
-    union all
-
-    select
-        n.consolidation_group,
-        n.data_area_id,
-        toUInt16(n.fiscal_year),
-        toUInt16(n.fiscal_period),
-        n.main_account,
-        n.account_name,
-        toFloat64(n.amount),
-        if(n.account_role = 'cta', toUInt16(103), toUInt16(104)),
-        n.account_role
-    from {{ ref('gold_nci_attribution_journal') }} as n
-    where n.account_role in ('cta', 'nci')
-
-    union all
-
-    select
-        q.consolidation_group,
-        q.data_area_id,
-        toUInt16(q.fiscal_year),
-        toUInt16(q.fiscal_period),
-        q.main_account,
-        q.account_name,
-        toFloat64(q.amount),
-        toUInt16(105),
-        'equity_investment'
-    from {{ ref('gold_equity_method_associates') }} as q
-    where q.main_account = 'EQ_INVEST'
+    {{ carried_amounts() }}
 ),
 
 {# the to-date carried amount per exit and line: every period up to AND including the exit period, by tuple,

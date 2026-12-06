@@ -5,6 +5,9 @@
 -- the exit journal reverses through P3 inclusive, and the root declares NO exit_gain_loss_account (the journal posts nothing
 -- while it is blank, so its lines cannot be the evidence). The carried-balance evidence must read P3 itself: EXPECT 1 row,
 -- exit_gain_loss_account missing. Base (evidence strictly before P): 0 rows, a silent pass.
+-- PR #424 re-review finding 4: ZZQS is bought by a Business Combination on 2026-01-01 with no net assets yet (its
+-- balances first appear in P3), so the exit is not the legacy partly owned case, which is now refused by its own
+-- row (field business_combination, .legacy_partly_owned.must_flag). Without it this fixture flags 2.
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS nci_measurement String DEFAULT '';
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS accounting_framework String DEFAULT '';
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS framework_note String DEFAULT '';
@@ -131,3 +134,7 @@ VALUES
   ('ZZQS', 2026, 3, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 100, 0, 100, 1),
   ('ZZQS', 2026, 3, 'ZZ5000', 'ZZ cost', 'Expense', 0, 1, 100, 0, 100, 1),
   ('ZZQS', 2026, 3, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 0, 200, -200, 1);
+INSERT INTO epm_staging.business_combinations
+  (name, consolidation_group, acquired_entity, acquisition_date, share_acquired_pct, consideration_currency, total_consideration, net_assets_acquired, fair_value_adjustments, goodwill, bargain_purchase_gain, nci_at_acquisition, ownership_period, nci_measurement)
+VALUES
+  ('BC-ZZQG-ZZQS-2026-01-01', 'ZZQG', 'ZZQS', '2026-01-01', 70, 'USD', 0, 0, 0, 0, 0, 0, 'ZZ-OP-ZZQS-1', 'partial');
