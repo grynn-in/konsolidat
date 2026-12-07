@@ -1332,7 +1332,7 @@ A budget belongs to a period the calendar declares (epm_staging.fiscal_periods, 
 
 ### `budget_rows_after_exit_named`
 
-<sub>`warn` · `tests/assert_budget_rows_after_exit_named.sql` · konsol#552</sub>
+<sub>`warn` · `tests/assert_budget_rows_after_exit_named.sql` · konsol#552 konsol#660</sub>
 
 ### `budget_step_to_equity_named`
 
