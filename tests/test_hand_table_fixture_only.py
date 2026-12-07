@@ -76,9 +76,16 @@ class GateEnablesThem(unittest.TestCase):
 
     def test_ci_full_build_does_not_enable_them(self):
         """A full build has no fixture data: a hand table run there is the failure #432 removes."""
-        spec = importlib.util.spec_from_file_location("ci_full_build", os.path.join(ROOT, "scripts", "ci_full_build.py"))
         text = _read(os.path.join(ROOT, "scripts", "ci_full_build.py"))
         self.assertNotIn("fixture_tests", text)
+
+    def test_a_fixture_naming_a_disabled_test_fails_loudly(self):
+        """Without the var the test is not in dbt's results: judge() must fail the fixture, not pass it."""
+        g = _gate()
+        spec = {"name": "x", "expect": [("assert_disposal_hand_table", "pass", None)], "refuse": None}
+        self.assertEqual(len(g.judge(spec, {"gold_x": ("model", "success", None, "")}, "")), 1)
+        self.assertIn("did not run", g.judge(spec, {"gold_x": ("model", "success", None, "")}, "")[0])
+        self.assertIn("nothing ran", g.judge(spec, {}, "")[0])
 
     def test_every_hand_table_test_is_named_by_some_fixture(self):
         """A test no fixture names would never run anywhere: the silent fallback this change must not create."""

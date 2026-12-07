@@ -15,7 +15,7 @@
 -- the view holds one (the test-mode must_flag, which seeds the view's scratch table directly). Not a
 -- `fixture_only_tests` test: that var is ON in ci_full_build.py's full builds (see
 -- assert_latest_estimate_hand_table).
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select

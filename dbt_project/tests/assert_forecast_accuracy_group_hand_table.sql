@@ -10,7 +10,7 @@
 -- rounded to 4 places; the percentage compared as text ('NULL' for NULL).
 -- Vacuous where the fixture's scenario ZZ_FC_ACG is absent (every real site, and the full CI build), as
 -- assert_forecast_accuracy_hand_table. Not a `fixture_only_tests` test.
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select

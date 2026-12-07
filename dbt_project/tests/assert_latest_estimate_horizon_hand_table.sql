@@ -14,7 +14,7 @@
 -- expected row is built and only ZZ_FC_HZN's produced rows are read. ZZ_FC_HZN is present when a Budget
 -- Cycle names it (the build-mode fixture) or when gold_latest_estimate holds it (the test-mode
 -- must_flag). Not a `fixture_only_tests` test (see assert_latest_estimate_hand_table).
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select

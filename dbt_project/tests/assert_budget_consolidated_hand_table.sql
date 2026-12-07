@@ -11,7 +11,7 @@
 -- and this test does not use the macros it checks. It is vacuous where the Cycle ZZ-CY-HAND-A
 -- is not approved (every real site): no expected row is built. Flags one row per (cycle, layer,
 -- account, period) that is missing, unexpected or off by more than 0.01.
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select * from (

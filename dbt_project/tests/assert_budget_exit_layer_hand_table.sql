@@ -12,7 +12,7 @@
 -- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only groups and entities present in the expected table are judged,
 -- and the expected table applies only where the fixture's entity ZZXD exists, so other fixtures are unaffected.
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select * from (

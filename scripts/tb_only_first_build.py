@@ -109,6 +109,15 @@ FIXTURE_ONLY_CONFIG = re.compile(
     r"\{\{\s*config\(\s*enabled\s*=\s*var\(\s*'fixture_only_tests'\s*,\s*false\s*\)\s*\)\s*\}\}")
 
 
+#: konsolidat#432: a hand-table test (dbt_project/tests/*hand_table*.sql) builds its
+#: expected rows from literals and is vacuous only where its fixture's codes are
+#: absent, so on a live site whose test data reuses them it fails the build. Each
+#: carries `config(enabled=var('fixture_tests', false))`; only the fixture gate
+#: passes the var, in the same payload. It is not `fixture_only_tests`, which
+#: ci_full_build.py enables on data without fixtures. tests/test_hand_table_fixture_only.py.
+FIXTURE_TESTS = {"fixture_tests": True}
+
+
 def fixture_only_tests():
     """The singular tests that carry the fixture-only config, by name."""
     tests_dir = os.path.join(REPO, "dbt_project", "tests")
@@ -122,21 +131,24 @@ def fixture_only_tests():
     return found
 
 
-def fixture_dimension_vars(fixture_only=False):
+def fixture_dimension_vars(fixture_only=False, fixture_tests=False):
     """dbt arguments that build at the fixtures' declared dimensions; with
-    fixture_only=True the fixture-only tests are enabled too."""
+    fixture_only=True the fixture-only tests are enabled too, with
+    fixture_tests=True the hand-table tests (konsolidat#432)."""
     import json
 
-    return ["--vars", json.dumps({"dimensions": FIXTURE_DIMENSIONS, **(FIXTURE_ONLY_TESTS if fixture_only else {})})]
+    return ["--vars", json.dumps({"dimensions": FIXTURE_DIMENSIONS, **(FIXTURE_ONLY_TESTS if fixture_only else {}),
+                                         **(FIXTURE_TESTS if fixture_tests else {})})]
 
 
-def zero_dimension_vars(fixture_only=False):
+def zero_dimension_vars(fixture_only=False, fixture_tests=False):
     """dbt arguments for the zero-dimension leg (konsolidat#220's guard: a site
     that declares no dimension); with fixture_only=True the fixture-only tests
     are enabled too."""
     import json
 
-    return ["--vars", json.dumps({"dimensions": [], **(FIXTURE_ONLY_TESTS if fixture_only else {})})]
+    return ["--vars", json.dumps({"dimensions": [], **(FIXTURE_ONLY_TESTS if fixture_only else {}),
+                                         **(FIXTURE_TESTS if fixture_tests else {})})]
 
 
 def project_dimensions():
