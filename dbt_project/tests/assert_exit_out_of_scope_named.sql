@@ -14,9 +14,14 @@
           its disposal journal derecognised it and booked the stake kept (line 106), so the step to equity is the
           correct result, not an omission. The same holds in every group above the disposal's (review round 2,
           finding 6): a group whose consolidation_ancestry reaches the entity through a link of the disposal's group.
-          Its descendants are still reported. Fixtures: assert_disposal_hand_table.retained_equity (expects this test
-          to pass; WARN 1 before the fix) and .retained_disposal_in_subgroup (the disposal in sub-group ZZQS, seen
-          from the top group ZZQG; WARN 1 before round 2).
+          Fixtures: assert_disposal_hand_table.retained_equity (expects this test to pass; WARN 1 before the fix) and
+          .retained_disposal_in_subgroup (the disposal in sub-group ZZQS, seen from the top group ZZQG; WARN 1 before
+          round 2).
+          Not reported either (konsolidat#310 K2.4e): a step that is itself an exit event, i.e. gold_ownership_exits has
+          an event of the entity whose first period out (out_fiscal_*) is this period. Since K2.4d that is a descendant
+          that steps to equity because an ancestor's Business Disposal kept an 'equity' stake: its exit journal
+          derecognised its line-consolidated balances. Fixture: assert_disposal_hand_table.retained_equity_with_descendants
+          (E; WARN 1 for ZZRB before K2.4e).
       (b) share drop through one path while another path still holds the entity: live in both periods, so not an
           exit; the effective share fell.
       (c) a layer-1 row (gold_consolidated_trial_balance) for an exited entity in or after its exit period, in a
@@ -74,7 +79,8 @@ os_marked as (
 
 exits as (
     select consolidation_group, data_area_id, toUInt16(fiscal_year) as fiscal_year,
-        toUInt16(fiscal_period) as fiscal_period
+        toUInt16(fiscal_period) as fiscal_period,
+        toUInt16(out_fiscal_year) as out_fiscal_year, toUInt16(out_fiscal_period) as out_fiscal_period
     {#- the events of ownership_exits(), materialised once (#335, X23): every fixture of this test builds it #}
     from {{ ref('gold_ownership_exits') }}
 ),
@@ -121,6 +127,9 @@ case_a as (
           select consolidation_group, data_area_id, ord from retained_disposal_ords)
       and (consolidation_group, data_area_id, toUInt32(fiscal_year) * 1000 + fiscal_period) not in (
           select consolidation_group, data_area_id, ord from retained_disposal_ords)
+      {# K2.4e: a step that is an exit event (first period out = this period) was derecognised by its exit journal #}
+      and (consolidation_group, data_area_id, fiscal_year, fiscal_period) not in (
+          select consolidation_group, data_area_id, out_fiscal_year, out_fiscal_period from exits)
 ),
 
 case_b as (
