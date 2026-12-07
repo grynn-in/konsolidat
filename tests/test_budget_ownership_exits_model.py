@@ -55,7 +55,7 @@ class BudgetOwnershipExitsModel(unittest.TestCase):
 
     def test_calls_macro_with_disposals(self):
         sql = strip_comments(read(BUDGET))
-        self.assertRegex(sql, r"ownership_exits\(\s*include_disposals\s*=\s*true\s*,\s*include_retained_steps\s*=\s*false\s*\)")
+        self.assertRegex(sql, r"ownership_exits\(\s*include_disposals\s*=\s*true\s*,\s*include_retained_steps\s*=\s*true\s*\)")
         self.assertNotIn("ref('gold_ownership_exits')", sql)
 
     def test_budget_takes_the_retained_step(self):
