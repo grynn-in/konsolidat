@@ -81,15 +81,17 @@
 --                               IFRS 9 alike (decided 5 Dec 2026). Fixtures: .retained_account_blank,
 --                               .retained_account_not_posting
 --   partial_period_treatment    the #347 refusal above, also when a stake is kept. Fixture: .pro_rate_retained_mid_period
---   retained_equity_descendants a stake kept at 'equity' in an entity that holds other entities (consolidation_ancestry:
---                               rows whose link_data_area_id is the disposed entity) with an Ownership Period covering the
---                               disposal date, or none at all. Standing rule, refuse/report principle; not Deepak Pai's
+--   retained_equity_descendants a stake kept at 'equity' in an entity that holds other entities at the disposal date:
+--                               a consolidation_ancestry path through the disposed entity whose every link below it is
+--                               held then, by its own owner, at a method other than 'none' (review round 2, finding 3;
+--                               a link with no Ownership Period at all counts as held). Standing rule, refuse/report principle; not Deepak Pai's
 --                               pick (K2.3 review finding 1). After the sale the weakest-link method makes the
 --                               descendants 'equity' too, so they stay live and no exit journal takes them out, while
 --                               line 106 already values the disposed entity with them inside: a double count. Refused
 --                               until K2.4 builds the equity method after a disposal. A stake kept at 'none' is allowed:
 --                               the descendants leave through the exit journal. Fixtures:
---                               .retained_equity_with_descendants.must_flag, .retained_none_with_descendants (passes)
+--                               .retained_equity_with_descendants.must_flag; .retained_none_with_descendants,
+--                               .retained_equity_descendant_transferred, .retained_equity_descendant_none (pass)
 -- Valid case that passes: .retained_stake. Not checked: a conflicting root method declaration, because the root declares
 -- no method (retained_interest_method lives on the disposal alone).
 -- Not checked here: the acquisition journal's accounts and policies are assert_acquisition_accounts_declared's.
@@ -224,35 +226,73 @@ deal_ancestor_combination as (
 ),
 
 -- konsolidat#310 K2.3 review finding 1 (standing rule, refuse/report principle; not Deepak Pai's pick): the entities a
--- disposed entity holds, for a stake kept at 'equity'. A descendant counts unless every Ownership Period it has in the
--- group misses the disposal date (one that ended or had not begun is not held at the sale).
-retained_equity_descendants as (
+-- disposed entity E holds at the disposal date, for a stake kept at 'equity'. Review round 2, finding 3: judged by
+-- the chain through E, never by any period the descendant D has. For each consolidation_ancestry path to D that passes
+-- through E, every link BELOW E (link_depth greater than E's) must be held at the disposal date by an Ownership Period
+-- of that link (consolidation_group = link_group, data_area_id = link_data_area_id, owner_group/owner_data_area_id =
+-- the link's owner) covering the date at a method other than 'none'. D counts when one such path is held throughout.
+-- A link with no Ownership Period at all still counts as held (an unrecorded gap, as before; assert_ownership_chain_
+-- complete names it). Not refused: D transferred to another owner before the sale (.retained_equity_descendant_
+-- transferred), an indirect link below E that ended before it, D held at 'none' (.retained_equity_descendant_none).
+retained_equity_links as (
     select
         bd.name as deal,
-        arrayStringConcat(arraySort(groupUniqArray(a.data_area_id)), ', ') as descendants
+        a.data_area_id as descendant,
+        a.path_id as path_id,
+        a.link_group as link_group,
+        a.link_data_area_id as link_data_area_id,
+        a.link_owner_group as link_owner_group,
+        a.link_owner_data_area_id as link_owner_data_area_id,
+        bd.disposal_date as disposal_date
     from {{ source('epm_staging', 'business_disposals') }} as bd
+    inner join {{ source('epm_staging', 'consolidation_ancestry') }} as e
+        on e.consolidation_group = bd.consolidation_group
+        and e.link_data_area_id = bd.disposed_entity
     inner join {{ source('epm_staging', 'consolidation_ancestry') }} as a
-        on a.consolidation_group = bd.consolidation_group
-        and a.link_data_area_id = bd.disposed_entity
-    left join (
-        select
-            d.name as deal,
-            op.data_area_id as data_area_id,
-            count() as n_periods,
-            countIf(op.effective_date <= d.disposal_date and op.end_date >= d.disposal_date) as n_covering
-        from {{ source('epm_staging', 'business_disposals') }} as d
-        inner join {{ source('epm_staging', 'ownership_periods') }} as op
-            on op.consolidation_group = d.consolidation_group
-        group by d.name, op.data_area_id
-    ) as held
-        on held.deal = bd.name
-        and held.data_area_id = a.data_area_id
-    where a.data_area_id != bd.disposed_entity
-      and a.data_area_id != ''
+        on a.consolidation_group = e.consolidation_group
+        and a.data_area_id = e.data_area_id
+        and a.path_id = e.path_id
+    where e.data_area_id != bd.disposed_entity
+      and e.data_area_id != ''
+      and a.link_depth > e.link_depth
       and toFloat64(bd.retained_interest_pct) > 0.0
       and bd.retained_interest_method = 'equity'
-      and (ifNull(held.n_periods, 0) = 0 or held.n_covering > 0)
-    group by bd.name
+),
+
+retained_equity_link_held as (
+    select
+        l.deal as deal,
+        l.descendant as descendant,
+        l.path_id as path_id,
+        l.link_group as link_group,
+        l.link_data_area_id as link_data_area_id,
+        l.link_owner_group as link_owner_group,
+        l.link_owner_data_area_id as link_owner_data_area_id,
+        {# join_use_nulls = 0: a miss reads op.data_area_id '', so only matched periods are counted #}
+        toUInt8(countIf(op.data_area_id != '') = 0
+                or countIf(op.data_area_id != '' and op.effective_date <= l.disposal_date
+                           and op.end_date >= l.disposal_date and op.consolidation_method != 'none') > 0) as held
+    from retained_equity_links as l
+    left join {{ source('epm_staging', 'ownership_periods') }} as op
+        on op.consolidation_group = l.link_group
+        and op.data_area_id = l.link_data_area_id
+        and op.owner_group = l.link_owner_group
+        and op.owner_data_area_id = l.link_owner_data_area_id
+    group by l.deal, l.descendant, l.path_id, l.link_group, l.link_data_area_id, l.link_owner_group,
+             l.link_owner_data_area_id
+),
+
+retained_equity_descendants as (
+    select
+        deal,
+        arrayStringConcat(arraySort(groupUniqArray(descendant)), ', ') as descendants
+    from (
+        select deal, descendant, path_id, min(held) as path_held
+        from retained_equity_link_held
+        group by deal, descendant, path_id
+    )
+    where path_held = 1
+    group by deal
 ),
 
 -- PR #424 re-review finding 2 (chosen under the 5 Nov 2026 standing rule, NOT Deepak Pai's own pick): another
