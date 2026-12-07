@@ -425,9 +425,25 @@ nci_attribution as (
            105, as there. An undeclared treatment on a mid-period exit is refused by assert_budget_exit_treatment_declared
            (ERROR), so the build stops before a budget reads without line 105. Materiality floor per slice, as there.
            P's span is the declared Regular period of epm_staging.fiscal_periods.
-     (199) the balance, minus the sum of every line above (105 included): exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal'
+     (106) konsol#660 B1, task T3 (standing rule, not the product owner's pick: Q1 a, Q3 a; Q2 b, no proceeds line).
+           A 'disposal' exit whose Business Disposal kept a stake (retained_interest_pct > 0, method 'equity' and
+           'none' alike, as line 106 of gold_business_disposal_journal): Dr the root's retained_interest_account by
+           retained_interest_fair_value translated at the Cycle's Rate Set Closing rate for P (budget_retained_stakes(),
+           macros/budget_rates.sql: the rate the budget translates its balance sheet at, BUD-3 / konsol#592, never the
+           actuals set). A blank retained_interest_account or a stake currency with no usable rate in the Cycle's
+           set posts NOTHING for that event in that Cycle's consolidations (no line 0, 105, 106 or 199), never a
+           journal without the stake and never a fallback rate; assert_budget_exit_treatment_declared (ERROR) names it.
+     (199) the balance, minus the sum of every line above (105 and 106 included): exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal'
            exit (Q2 b, as the actuals book a full Business Disposal). Blank account: nothing is posted for the
            event, and a separate ERROR test names it.
+   A later exit of the stake (konsol#660 B1, task T5; standing rule, not the product owner's pick): an exit of E with
+   method_before 'equity' whose window the stake's 'disposal' exit bounds (that exit is the latest earlier event of
+   (G, E)) and whose Business Disposal kept the stake at 'equity' reverses its line 106 in the same consolidations:
+   Cr retained_interest_account by the amount booked, Dr line 199 (the account of its own exit kind: exit_gain_loss_account
+   for a 'bare' exit). As the actuals' line 105 (gold_ownership_exit_journal, konsolidat#310 K2.4b) without EQ_INVEST:
+   the budget has no equity pick-up until konsol#660 B2. Only in a consolidation whose Cycle booked the stake, so a
+   later exit in another fiscal year (another Cycle, which never carried it) posts nothing. A stake kept at 'none' is
+   a financial asset: its successor is not live, no exit is raised, and the stake stays.
    Lower bound, as the actuals: after an earlier in-scope exit of (G, E) the next one reverses only from the
    period after it (that journal derecognised everything up to and including its period). #}
 budget_exit_policy as (
@@ -451,6 +467,7 @@ budget_exit_events as (
         toUInt16(x.fiscal_year) as exit_year,
         toUInt16(x.fiscal_period) as exit_period,
         if(x.exit_kind = 'disposal', bp.disposal_account, bp.exit_account) as balancing_account,
+        x.exit_kind as exit_kind,
         x.cut_date as cut_date,
         bp.period_treatment as period_treatment
     from {{ ref('gold_budget_ownership_exits') }} as x
@@ -476,10 +493,23 @@ budget_exit_bounds as (
 budget_posting_exits as (
     select
         consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
-        cut_date, period_treatment,
+        exit_kind, cut_date, period_treatment,
         if(previous_exit_ord = 0, toUInt32(0), previous_exit_ord + 1) as from_ord
     from budget_exit_bounds
     where balancing_account != ''
+),
+
+{# konsol#660 B1 T3: the stakes Business Disposals keep, per (disposal, Cycle), translated at the Cycle's set #}
+budget_stakes as (
+    select * from {{ budget_retained_stakes() }}
+),
+
+{# the (exit, Cycle) pairs a stake blocks (blank retained_interest_account, unrated currency): the exit posts nothing
+   in that Cycle's consolidations, the whole event, as the actuals' disposal journal posts nothing (K2.3) #}
+budget_blocked_exits as (
+    select distinct consolidation_group, data_area_id, stake_year, stake_period, cycle
+    from budget_stakes
+    where block_rank > 0
 ),
 
 budget_cycle_years as (
@@ -572,6 +602,9 @@ exit_carried as (
     where cy.cycle_year = x.exit_year
       and (s.src_year, s.src_period) <= (x.exit_year, x.exit_period)
       and toUInt32(s.src_year) * 1000 + s.src_period >= x.from_ord
+      and not (x.exit_kind = 'disposal'
+               and (x.consolidation_group, x.data_area_id, x.exit_year, x.exit_period, s.cycle) in (
+                   select consolidation_group, data_area_id, stake_year, stake_period, cycle from budget_blocked_exits))
     group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, x.exit_year, x.exit_period,
              x.balancing_account, s.scenario_id, s.cycle, s.layer, s.main_account
 ),
@@ -610,6 +643,7 @@ exit_prorations as (
         x.exit_year as exit_year,
         x.exit_period as exit_period,
         x.balancing_account as balancing_account,
+        x.exit_kind as exit_kind,
         {# cut_date is Nullable(Date); the WHERE below drops a NULL, and assumeNotNull keeps the fraction a plain
            Float64, so line 105 adds no Nullable of its own. The amount column is Nullable(Float64) on main already
            (gold_consolidated_budget_tb.group_amount), measured in the live A/B on 5 Dec 2026. #}
@@ -670,6 +704,124 @@ exit_pnl_lines as (
         on cy.cycle_name = p.cycle
     where cy.cycle_year = x.exit_year
       and abs(p.pnl_amount * x.removed_fraction) > {{ materiality_floor() }}
+      and not (x.exit_kind = 'disposal'
+               and (x.consolidation_group, x.data_area_id, x.exit_year, x.exit_period, p.cycle) in (
+                   select consolidation_group, data_area_id, stake_year, stake_period, cycle from budget_blocked_exits))
+),
+
+{# line (106), konsol#660 B1 T3: the stake booked, in every consolidation the 'disposal' exit posts in (those
+   exit_carried holds; a blocked one is not there). Summed per exit and consolidation, so two disposals of E in one
+   period are one line. #}
+exit_stake_booked as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        x.exit_year as exit_year,
+        x.exit_period as exit_period,
+        x.balancing_account as balancing_account,
+        c.scenario_id as scenario_id,
+        c.cycle as cycle,
+        c.layer as layer,
+        any(c.group_currency) as group_currency,
+        st.retained_account as main_account,
+        max(st.retained_method = 'equity') as kept_equity,
+        sum(st.stake_amount) as line_amount
+    from budget_posting_exits as x
+    inner join (
+        select distinct consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle, layer, group_currency
+        from exit_carried
+    ) as c
+        on c.consolidation_group = x.consolidation_group
+        and c.data_area_id = x.data_area_id
+        and c.exit_year = x.exit_year
+        and c.exit_period = x.exit_period
+    inner join budget_stakes as st
+        on st.consolidation_group = x.consolidation_group
+        and st.data_area_id = x.data_area_id
+        and st.stake_year = x.exit_year
+        and st.stake_period = x.exit_period
+        and st.cycle = c.cycle
+    where x.exit_kind = 'disposal'
+      and st.block_rank = 0
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, x.exit_year, x.exit_period,
+             x.balancing_account, c.scenario_id, c.cycle, c.layer, st.retained_account
+),
+
+{# konsol#660 B1 T5: every exit event of (G, E) under 'Follow ownership', every method before, with the ord of the
+   latest earlier one (0 = none), to find the 'equity' exit whose window a stake's disposal exit bounds #}
+budget_stake_exit_candidates as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        toUInt16(x.fiscal_year) as exit_year,
+        toUInt16(x.fiscal_period) as exit_period,
+        x.method_before as method_before,
+        if(x.exit_kind = 'disposal', bp.disposal_account, bp.exit_account) as balancing_account,
+        lagInFrame(toUInt32(x.fiscal_year) * 1000 + x.fiscal_period, 1, toUInt32(0)) over (
+            partition by x.consolidation_group, x.data_area_id
+            order by x.fiscal_year, x.fiscal_period
+            rows between unbounded preceding and current row
+        ) as previous_ord
+    from {{ ref('gold_budget_ownership_exits') }} as x
+    inner join budget_exit_policy as bp
+        on bp.consolidation_group = x.consolidation_group
+    where bp.exit_treatment = 'Follow ownership'
+),
+
+{# the reversal: Cr retained_interest_account by what line 106 booked, in the same consolidation, in the later exit's
+   period; only within the Cycle's fiscal year that booked it. A blank balancing account posts nothing, as above. #}
+exit_stake_reversed as (
+    select
+        e.consolidation_group as consolidation_group,
+        e.data_area_id as data_area_id,
+        e.fiscal_year as fiscal_year,
+        e.fiscal_period as fiscal_period,
+        e.exit_year as exit_year,
+        e.exit_period as exit_period,
+        e.balancing_account as balancing_account,
+        b.scenario_id as scenario_id,
+        b.cycle as cycle,
+        b.layer as layer,
+        b.group_currency as group_currency,
+        b.main_account as main_account,
+        -b.line_amount as line_amount
+    from budget_stake_exit_candidates as e
+    inner join exit_stake_booked as b
+        on b.consolidation_group = e.consolidation_group
+        and b.data_area_id = e.data_area_id
+    where e.method_before = 'equity'
+      and e.balancing_account != ''
+      and b.kept_equity = 1
+      and toUInt32(b.exit_year) * 1000 + b.exit_period = e.previous_ord
+      and b.exit_year = e.exit_year
+),
+
+{# lines (106) booked and reversed, with the account's name #}
+exit_stake_lines as (
+    select
+        l.consolidation_group as consolidation_group, l.data_area_id as data_area_id,
+        l.fiscal_year as fiscal_year, l.fiscal_period as fiscal_period,
+        l.exit_year as exit_year, l.exit_period as exit_period, l.balancing_account as balancing_account,
+        l.scenario_id as scenario_id, l.cycle as cycle, l.layer as layer, l.group_currency as group_currency,
+        l.main_account as main_account,
+        if(nn.account_name != '', nn.account_name, 'Retained interest at fair value') as line_account_name,
+        l.line_amount as line_amount
+    from (
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
+               scenario_id, cycle, layer, group_currency, main_account, line_amount
+        from exit_stake_booked
+        union all
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period, balancing_account,
+               scenario_id, cycle, layer, group_currency, main_account, line_amount
+        from exit_stake_reversed
+    ) as l
+    left join nci_names as nn
+        on nn.main_account_id = l.main_account
+    where abs(l.line_amount) > {{ materiality_floor() }}
 ),
 
 {# line (199): minus every other line, 105 included. Its own alias, so no WHERE re-expands an aggregate. #}
@@ -687,6 +839,10 @@ exit_balancing as (
         select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
                balancing_account, scenario_id, cycle, layer, group_currency, line_amount
         from exit_pnl_lines
+        union all
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+               balancing_account, scenario_id, cycle, layer, group_currency, line_amount
+        from exit_stake_lines
     )
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
              balancing_account, scenario_id, cycle, layer
@@ -698,6 +854,13 @@ exit_lines as (
         scenario_id, cycle, layer, group_currency as line_currency,
         main_account as line_account, line_account_name, line_amount
     from exit_reversal_lines
+
+    union all
+
+    select
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+        scenario_id, cycle, layer, group_currency, main_account, line_account_name, line_amount
+    from exit_stake_lines
 
     union all
 

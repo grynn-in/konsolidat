@@ -3,15 +3,27 @@
 -- it does not prove WHICH lines the 'ownership_exit' layer of gold_fully_consolidated_budget posts. This test pins
 -- each line to a hand value, by (group, entity, year, period, account, scenario, cycle, layer, amount).
 -- Severity ERROR: a wrong exit line is a wrong consolidated budget.
--- Fixture: test_fixtures/assert_budget_exit_layer_hand_table.sql (must pass), .must_flag.sql (flags 2).
+-- Fixture: test_fixtures/assert_budget_exit_layer_hand_table.sql (must pass), .must_flag.sql (flags 2),
+-- .retained_equity.sql and .retained_equity_later_exit.sql (must pass).
 --   ZZXE, a bare exit in FY2026 P3: ZZ1000 -1,750 | ZZ2000 +125 | UNBALANCED -120 | CTA +124.60 | ZZ3500 +523.50 |
 --     ZZ4960 +1,096.90 (hand values: header of assert_budget_exit_derecognises_carried).
 --   ZZXD, a disposal exit in FY2026 P2 (full Business Disposal dated 2026-02-28): ZZ1000 -360 | CTA +25 |
 --     ZZ4970 +335. ZZ4970 is the group's disposal_gain_loss_account; a bare exit books on exit_gain_loss_account.
+-- konsol#660 B1 (T3, T5; standing rule, not the product owner's pick: Q1 a, Q3 a), a disposal that keeps a stake:
+--   .retained_equity (USD, sold 70%, kept 30% at fair value 360; net assets 1,000 at P3), FY2026 P3:
+--     ZZKN/ZZKA 'equity', Whole period (A):  ZZ1000 -1,000 | ZZ3600 +360 | ZZ4970 +640, no P4 line.
+--     ZZKN/ZZKE as A, fair value EUR 288 at the Cycle set's Closing 1.25: the same three lines.
+--     ZZKN/ZZKK kept at 'none' (IFRS 9): the same three lines, no later exit.
+--     ZZKP/ZZKL 'equity' on 15 Mar, Pro-rate by days (A2, f = 16/31): ZZ4000 +51.61 | ZZ1000 -1,000 | ZZ3600 +360 |
+--       ZZ4970 +588.39.
+--     ZZKN/ZZKU (GBP, unrated) and ZZKB/ZZKX (blank retained_interest_account): no line at all (`absent`).
+--   .retained_equity_later_exit: ZZKV/ZZKD as A in P3; its 'equity' successor ends 30 Apr (D): P4 ZZ3600 -360 |
+--     ZZ4960 +360.
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
 -- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only groups and entities present in the expected table are judged,
--- and the expected table applies only where the fixture's entity ZZXD exists, so other fixtures are unaffected.
+-- and each fixture's expected rows apply only where its gate entity exists (ZZXD, ZZKA, ZZKD), so other fixtures are
+-- unaffected. A (group, entity) in `absent` must have no ownership_exit line: every line of it is an extra row.
 {{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
@@ -29,6 +41,49 @@ with expected as (
         union all select 'ZZXG', 'ZZXD', 2026, 2, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 335
     )
     where 'ZZXD' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
+
+    union all
+
+    select * from (
+        select 'ZZKN' as consolidation_group, 'ZZKA' as data_area_id, toUInt16(2026) as fiscal_year, toUInt16(3) as fiscal_period,
+               'ZZ1000' as main_account, 'ZZ_PLAN_2026' as scenario_id, 'ZZ-CY-X1' as cycle, 'base' as layer,
+               toFloat64(-1000) as amount
+        union all select 'ZZKN', 'ZZKA', 2026, 3, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+        union all select 'ZZKN', 'ZZKA', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 640
+        union all select 'ZZKN', 'ZZKE', 2026, 3, 'ZZ1000', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', -1000
+        union all select 'ZZKN', 'ZZKE', 2026, 3, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+        union all select 'ZZKN', 'ZZKE', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 640
+        union all select 'ZZKN', 'ZZKK', 2026, 3, 'ZZ1000', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', -1000
+        union all select 'ZZKN', 'ZZKK', 2026, 3, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+        union all select 'ZZKN', 'ZZKK', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 640
+        union all select 'ZZKP', 'ZZKL', 2026, 3, 'ZZ4000', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 51.612903
+        union all select 'ZZKP', 'ZZKL', 2026, 3, 'ZZ1000', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', -1000
+        union all select 'ZZKP', 'ZZKL', 2026, 3, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+        union all select 'ZZKP', 'ZZKL', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 588.387097
+    )
+    where 'ZZKA' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
+
+    union all
+
+    select * from (
+        select 'ZZKV' as consolidation_group, 'ZZKD' as data_area_id, toUInt16(2026) as fiscal_year, toUInt16(3) as fiscal_period,
+               'ZZ1000' as main_account, 'ZZ_PLAN_2026' as scenario_id, 'ZZ-CY-X1' as cycle, 'base' as layer,
+               toFloat64(-1000) as amount
+        union all select 'ZZKV', 'ZZKD', 2026, 3, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+        union all select 'ZZKV', 'ZZKD', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 640
+        union all select 'ZZKV', 'ZZKD', 2026, 4, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', -360
+        union all select 'ZZKV', 'ZZKD', 2026, 4, 'ZZ4960', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+    )
+    where 'ZZKD' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
+),
+
+{# (group, entity) pairs that must post no ownership_exit line (konsol#660 B1 T3: an unrated or unaccounted stake) #}
+absent as (
+    select * from (
+        select 'ZZKN' as consolidation_group, 'ZZKU' as data_area_id
+        union all select 'ZZKB', 'ZZKX'
+    )
+    where 'ZZKA' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
 ),
 
 actual as (
@@ -37,8 +92,9 @@ actual as (
            scenario_id, cycle, layer, toFloat64(amount) as amount
     from {{ ref('gold_fully_consolidated_budget') }}
     where adjustment_type = 'ownership_exit'
-      and consolidation_group in (select consolidation_group from expected)
-      and data_area_id in (select data_area_id from expected)
+      and ((consolidation_group in (select consolidation_group from expected)
+            and data_area_id in (select data_area_id from expected))
+           or (consolidation_group, data_area_id) in (select consolidation_group, data_area_id from absent))
 ),
 
 tagged as (
