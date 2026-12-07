@@ -23,7 +23,13 @@
    line 105 of this journal is the equity-method investment). Compared per slice within 0.01, as
    assert_post_disposal_pnl_carries_its_slices compares (konsolidat#652 review, finding 2): the journal floors each
    slice at materiality_floor(), so a slice under it posts nothing; summed, several such slices could exceed the
-   floor and flag an ERROR that skips the chain downstream. Fixtures: assert_exit_journal_pnl_matches_treatment.*.sql. #}
+   floor and flag an ERROR that skips the chain downstream. Fixtures: assert_exit_journal_pnl_matches_treatment.*.sql.
+   Hand figures (konsolidat#310 K2.4 review, finding 1; compiled only under var fixture_tests): a descendant that steps to
+   equity because an ancestor's disposal kept an 'equity' stake (K2.4d) is cut on that disposal date, although the
+   stake's successor Ownership Period continues the ancestor's link. Fixture
+   assert_disposal_hand_table.retained_equity_with_descendants_pro_rate (E3: ZZQA sold on 2026-02-15, ZZQB's revenue
+   of -40 in February): ZZQB's line 106 on ZZ4000 is +40 x 13/28 = +18.571429. Judged on its own, per account summed
+   over the slices, so a model and a re-derivation that agree on no cut still flag. #}
 with policy as (
     select consolidation_group,
         any(partial_period_treatment) as partial_period_treatment
@@ -114,3 +120,30 @@ from both_sides
 group by consolidation_group, data_area_id, p_year, p_period, main_account
          {{ dim_group_by(leading=true) }}
 having abs(actual_total - expected_total) > 0.01
+{%- if var('fixture_tests', false) %}
+
+union all
+
+select 'exit-period P&L differs from the hand figure' as check_name,
+    consolidation_group, data_area_id as exited_entity, p_year, p_period, main_account,
+    {{ dim_empty_strings(trailing=true) }}
+    sum(hand_amount) as expected_total, sum(journal_amount) as actual_total
+from (
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZQB' as data_area_id, toUInt16(2026) as p_year, toUInt16(2) as p_period,
+            'ZZ4000' as main_account, toFloat64(40.0 * 13 / 28) as hand_amount, toFloat64(0) as journal_amount
+    )
+    where 'ZZQA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    select consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period), main_account,
+        toFloat64(0), toFloat64(adjustment_amount)
+    from {{ ref('gold_ownership_exit_journal') }}
+    where account_role = 'post_exit_pnl'
+      and consolidation_group = 'ZZRG' and data_area_id = 'ZZQB'
+      and 'ZZQA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+)
+group by consolidation_group, data_area_id, p_year, p_period, main_account
+having abs(actual_total - expected_total) > 0.01
+{%- endif %}
