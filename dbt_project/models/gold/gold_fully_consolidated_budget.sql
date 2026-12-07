@@ -433,12 +433,20 @@ nci_attribution as (
            actuals set). A blank retained_interest_account or a stake currency with no usable rate in the Cycle's
            set posts NOTHING for that event in that Cycle's consolidations (no line 0, 105, 106 or 199), never a
            journal without the stake and never a fallback rate; assert_budget_exit_treatment_declared (ERROR) names it.
+           Once per (scenario, cycle), in ONE layer (konsol#660 B1 review, findings 1 and 2; standing rule, 7 Dec 2026,
+           not the product owner's pick). Layers are additive (gold_spread_budget: the final budget is the sum of all
+           layers), so a stake booked in every layer would count once per layer. The stake layer is 'base' when E has
+           carried rows in it for that consolidation; otherwise the first of 'challenge', 'management', 'board' it has
+           rows in, then any other layer by name; and 'base' when E has no budget rows in the Cycle at all. The
+           consolidations are every approved Cycle of P's fiscal year (staging budget_cycles holds docstatus 1 only,
+           via budget_retained_stakes()), so a disposed entity with no budget rows still books its stake. Each layer's
+           line 199 balances that layer's own lines 0, 105 and 106, so the sum over layers is the whole exit.
      (199) the balance, minus the sum of every line above (105 and 106 included): exit_gain_loss_account for a 'bare' exit, disposal_gain_loss_account for a 'disposal'
            exit (Q2 b, as the actuals book a full Business Disposal). Blank account: nothing is posted for the
            event, and a separate ERROR test names it.
    A later exit of the stake (konsol#660 B1, task T5; standing rule, not the product owner's pick): an exit of E with
    method_before 'equity' whose window the stake's 'disposal' exit bounds (that exit is the latest earlier event of
-   (G, E)) and whose Business Disposal kept the stake at 'equity' reverses its line 106 in the same consolidations:
+   (G, E)) and whose Business Disposal kept the stake at 'equity' reverses its line 106 in the same consolidations and layer:
    Cr retained_interest_account by the amount booked, Dr line 199 (the account of its own exit kind: exit_gain_loss_account
    for a 'bare' exit). As the actuals' line 105 (gold_ownership_exit_journal, konsolidat#310 K2.4b) without EQ_INVEST:
    the budget has no equity pick-up until konsol#660 B2. Only in a consolidation whose Cycle booked the stake, so a
@@ -709,9 +717,28 @@ exit_pnl_lines as (
                    select consolidation_group, data_area_id, stake_year, stake_period, cycle from budget_blocked_exits))
 ),
 
-{# line (106), konsol#660 B1 T3: the stake booked, in every consolidation the 'disposal' exit posts in (those
-   exit_carried holds; a blocked one is not there). Summed per exit and consolidation, so two disposals of E in one
-   period are one line. #}
+{# konsol#660 B1 review, finding 1: the one layer each (exit, consolidation) books its stake in (header, line 106).
+   E's carried layers in that consolidation, ranked: 'base', 'challenge', 'management', 'board', then any other by
+   name. A consolidation E has no carried row in is absent here, and books in 'base' (exit_stake_booked). #}
+exit_stake_layers as (
+    select
+        consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle,
+        argMin(layer, (if(indexOf(['base', 'challenge', 'management', 'board'], layer) = 0, toUInt8(99),
+                          toUInt8(indexOf(['base', 'challenge', 'management', 'board'], layer))), layer)) as stake_layer
+    from exit_carried
+    group by consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle
+),
+
+budget_cycle_scenarios as (
+    select name as cycle_name, any(scenario_id) as cycle_scenario
+    from {{ source('epm_staging', 'budget_cycles') }}
+    group by name
+),
+
+{# line (106), konsol#660 B1 T3 and review findings 1-2: the stake booked once per 'disposal' exit and consolidation,
+   in every approved Cycle of P's year (budget_stakes), whether or not E has budget rows in it, in the one stake layer.
+   A blocked (exit, Cycle) books nothing, as its lines 0 and 105. join_use_nulls=0: an unmatched stake layer is ''.
+   Summed per exit and consolidation, so two disposals of E in one period are one line. #}
 exit_stake_booked as (
     select
         x.consolidation_group as consolidation_group,
@@ -721,32 +748,34 @@ exit_stake_booked as (
         x.exit_year as exit_year,
         x.exit_period as exit_period,
         x.balancing_account as balancing_account,
-        c.scenario_id as scenario_id,
-        c.cycle as cycle,
-        c.layer as layer,
-        any(c.group_currency) as group_currency,
+        cs.cycle_scenario as scenario_id,
+        st.cycle as cycle,
+        if(sl.stake_layer != '', sl.stake_layer, 'base') as layer,
+        any(st.group_currency) as group_currency,
         st.retained_account as main_account,
         max(st.retained_method = 'equity') as kept_equity,
         sum(st.stake_amount) as line_amount
     from budget_posting_exits as x
-    inner join (
-        select distinct consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle, layer, group_currency
-        from exit_carried
-    ) as c
-        on c.consolidation_group = x.consolidation_group
-        and c.data_area_id = x.data_area_id
-        and c.exit_year = x.exit_year
-        and c.exit_period = x.exit_period
     inner join budget_stakes as st
         on st.consolidation_group = x.consolidation_group
         and st.data_area_id = x.data_area_id
         and st.stake_year = x.exit_year
         and st.stake_period = x.exit_period
-        and st.cycle = c.cycle
+    inner join budget_cycle_scenarios as cs
+        on cs.cycle_name = st.cycle
+    left join exit_stake_layers as sl
+        on sl.consolidation_group = x.consolidation_group
+        and sl.data_area_id = x.data_area_id
+        and sl.exit_year = x.exit_year
+        and sl.exit_period = x.exit_period
+        and sl.scenario_id = cs.cycle_scenario
+        and sl.cycle = st.cycle
     where x.exit_kind = 'disposal'
       and st.block_rank = 0
+      and (x.consolidation_group, x.data_area_id, x.exit_year, x.exit_period, st.cycle) not in (
+          select consolidation_group, data_area_id, stake_year, stake_period, cycle from budget_blocked_exits)
     group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, x.exit_year, x.exit_period,
-             x.balancing_account, c.scenario_id, c.cycle, c.layer, st.retained_account
+             x.balancing_account, cs.cycle_scenario, st.cycle, layer, st.retained_account
 ),
 
 {# konsol#660 B1 T5: every exit event of (G, E) under 'Follow ownership', every method before, with the ord of the
@@ -772,8 +801,8 @@ budget_stake_exit_candidates as (
     where bp.exit_treatment = 'Follow ownership'
 ),
 
-{# the reversal: Cr retained_interest_account by what line 106 booked, in the same consolidation, in the later exit's
-   period; only within the Cycle's fiscal year that booked it. A blank balancing account posts nothing, as above. #}
+{# the reversal: Cr retained_interest_account by what line 106 booked, in the same consolidation and layer, in the
+   later exit's period; only within the Cycle's fiscal year that booked it. A blank balancing account posts nothing, as above. #}
 exit_stake_reversed as (
     select
         e.consolidation_group as consolidation_group,

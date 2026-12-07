@@ -192,8 +192,10 @@ models:
       root's exit or disposal gain or loss account; line 105 takes the P&L after the exit date out
       of the exit period by the root's partial_period_treatment, per account and dimension slice,
       as the actuals disposal journal's line 105 (Q3 a); line 106 books the stake a Business
-      Disposal kept, at fair value translated at the Cycle's Rate Set Closing rate, and a later
-      'equity' exit of that stake reverses it (konsol#660 B1; a blank retained_interest_account
+      Disposal kept, at fair value translated at the Cycle's Rate Set Closing rate, once per
+      (scenario, cycle) in one layer ('base' when the entity has rows there, else the first of
+      challenge, management, board; 'base' when it has no budget rows), and a later 'equity'
+      exit of that stake reverses it in the same layer (konsol#660 B1; a blank retained_interest_account
       or an unrated stake currency posts nothing for the exit, and
       assert_budget_exit_treatment_declared names it)). Within
       one (group, scenario, cycle, layer, entity, period) the layers sum to 0
