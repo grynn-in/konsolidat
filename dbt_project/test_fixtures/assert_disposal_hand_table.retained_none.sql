@@ -2,6 +2,8 @@
 -- gate: expect assert_disposal_hand_table pass
 -- gate: expect assert_disposal_journal_balances pass
 -- gate: expect assert_disposal_gain_loss_exists pass
+-- Named so it exists (empty): epm_gold.gold_ownership_exit_journal, which assert_disposal_hand_table reads for the
+-- K2.4 exits of a retained associate (konsolidat#310).
 -- Named so it exists (empty): epm_gold.gold_fully_consolidated_tb, which assert_disposal_hand_table reads for
 -- .retained_equity's period after the sale (konsolidat#310 K2.3 review round 2, finding 5).
 -- konsolidat#310 K2.3 (Q3 B; decided 5 Dec 2026 by Deepak Pai on konsolidat#310): fixture A, a wholly owned

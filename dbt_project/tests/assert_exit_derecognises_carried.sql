@@ -18,8 +18,10 @@
 --     106, at fair value) and the equity method carried it on from P + 1, so the exit takes out the stake as well as
 --     EQ_INVEST. The disposal bounds the window when it is E's latest disposal before the exit period and no earlier
 --     exit of E in G falls after it (gold_ownership_exit_journal's lower bound). A stake kept at 'none' is a
---     financial asset, not an associate, and is not raised by an exit. Fixture .retained_equity_later_exit.must_flag
---     (ZZRV: fixture A, a P3 profit, the successor ending 30 Apr) flagged 360 left on ZZ3600 before K2.4b.
+--     financial asset, not an associate, and is not raised by an exit. Fixtures: .retained_equity_later_exit (ZZRV:
+--     fixture A, a P3 profit, the successor ending 30 Apr) flagged 360 left on ZZ3600 before K2.4b (gold_ownership_exit_journal
+--     now reverses it on line 105); .retained_equity_exit_undeclared.must_flag (the same with no exit account and no
+--     P3 profit, so no exit journal) flags that 360 alone.
 -- Two parts of the FCTB are not E's carried balances and are taken out of the sum, read from their own models:
 --   - the acquisition journal's investment, proceeds, costs and bargain_gain lines: the parent's investment and the
 --     deal's settlement, which the disposal journal does not derecognise either (its header, "Not here");

@@ -64,6 +64,13 @@
    consolidation_method = 'equity', which has no row for the associate from the first period it is out
    (out_fiscal_period) on; what it posted through the exit period is reversed here, so nothing is carried after the
    exit (the fixture .equity pins it).
+   A retained associate (konsolidat#310 K2.4b): when the exit's window is bounded by a Business Disposal that kept a
+   stake at 'equity' (retained_interest_method; the disposal is E's latest before P and no other exit of E in G falls
+   after it), line 105 also reverses, on its own account, that disposal's line 106: the stake kept, booked at fair
+   value on the root's retained_interest_account in the disposal period, which the window (from the disposal period
+   + 1) does not reach. The equity method carried the associate on from P + 1 as EQ_INVEST on top of that stake, so
+   the exit takes out both. A stake kept at 'none' is a financial asset, not an associate: its successor is not live,
+   no exit is raised, and the stake stays (fixture assert_disposal_hand_table.retained_none_later_end).
 
    The accounts come from the group's root row (data_area_id = ''), read with any() per column as
    gold_business_disposal_journal reads it. A group without a root row, or whose root declares no
@@ -72,7 +79,8 @@
 
    gold_goodwill_amortisation_journal stops before P (X3c), as it stops before a disposal period.
 
-   line_no: 0 derecognised, 101 goodwill, 102 fva, 103 cta, 104 nci, 105 equity_investment, 106 post_exit_pnl,
+   line_no: 0 derecognised, 101 goodwill, 102 fva, 103 cta, 104 nci, 105 equity_investment (EQ_INVEST, and the
+   retained stake on its own account), 106 post_exit_pnl,
    199 gain_loss. #}
 
 with group_policy as (
@@ -157,7 +165,7 @@ exit_bounds as (
 posting_exits as (
     select
         consolidation_group, data_area_id, fiscal_year, fiscal_period, method_before, end_date, cut_date,
-        exit_gain_loss_account, partial_period_treatment, journal_id,
+        exit_gain_loss_account, partial_period_treatment, journal_id, previous_exit_ord, disposal_ord,
         greatest(if(previous_exit_ord = 0, toUInt32(0), previous_exit_ord + 1),
                  if(disposal_ord = 0, toUInt32(0), disposal_ord + 1)) as from_ord
     from exit_bounds
@@ -196,6 +204,46 @@ carried as (
              x.exit_gain_loss_account, s.main_account, s.line_no, s.account_role
 ),
 
+{# konsolidat#310 K2.4b: the stake an 'equity' retained disposal booked on its line 106, for the equity exit whose
+   window that disposal bounds (disposal_ord after any earlier exit's). The disposal period is the journal's own;
+   deal is the disposal's name, so its retained_interest_method is read from epm_staging.business_disposals. #}
+retained_stakes as (
+    select
+        x.consolidation_group as consolidation_group,
+        x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year,
+        x.fiscal_period as fiscal_period,
+        x.journal_id as journal_id,
+        x.end_date as end_date,
+        x.exit_gain_loss_account as exit_gain_loss_account,
+        j.main_account as main_account,
+        any(j.account_name) as source_account_name,
+        sum(j.amount) as carried_amount
+    from posting_exits as x
+    inner join (
+        select
+            consolidation_group,
+            data_area_id,
+            toUInt32(fiscal_year) * 1000 + fiscal_period as disposal_ord,
+            deal,
+            main_account,
+            account_name,
+            toFloat64(adjustment_amount) as amount
+        from {{ ref('gold_business_disposal_journal') }}
+        where line_no = 106
+    ) as j
+        on j.consolidation_group = x.consolidation_group
+        and j.data_area_id = x.data_area_id
+        and j.disposal_ord = x.disposal_ord
+    inner join {{ source('epm_staging', 'business_disposals') }} as bd
+        on bd.name = j.deal
+    where x.method_before = 'equity'
+      and x.disposal_ord > x.previous_exit_ord
+      and bd.retained_interest_method = 'equity'
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, x.journal_id, x.end_date,
+             x.exit_gain_loss_account, j.main_account
+),
+
 reversal_lines as (
     select
         consolidation_group,
@@ -211,6 +259,24 @@ reversal_lines as (
         line_no,
         account_role
     from carried
+    where abs(carried_amount) > {{ materiality_floor() }}
+
+    union all
+
+    select
+        consolidation_group,
+        data_area_id,
+        fiscal_year,
+        fiscal_period,
+        journal_id,
+        end_date,
+        exit_gain_loss_account,
+        main_account,
+        source_account_name,
+        -carried_amount,
+        toUInt16(105),
+        'equity_investment'
+    from retained_stakes
     where abs(carried_amount) > {{ materiality_floor() }}
 ),
 

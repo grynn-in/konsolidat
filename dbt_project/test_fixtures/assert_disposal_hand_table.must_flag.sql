@@ -1,6 +1,8 @@
 -- gate: build gold_ownership_exits gold_entity_ownership gold_consolidated_trial_balance gold_acquisition_adjustments gold_business_combination_journal gold_fx_revaluation gold_goodwill_amortisation_journal gold_nci_attribution_journal gold_business_disposal_journal assert_disposal_hand_table assert_disposal_journal_balances
 -- gate: expect assert_disposal_hand_table flag 2
 -- gate: expect assert_disposal_journal_balances pass
+-- Named so it exists (empty): epm_gold.gold_ownership_exit_journal, which assert_disposal_hand_table reads for the
+-- K2.4 exits of a retained associate (konsolidat#310).
 -- Named so it exists (empty): epm_gold.gold_fully_consolidated_tb, which assert_disposal_hand_table reads for
 -- .retained_equity's period after the sale (konsolidat#310 K2.3 review round 2, finding 5).
 -- The must_flag twin of assert_disposal_hand_table.sql: the same rows, sold for 800 instead of 840, so the

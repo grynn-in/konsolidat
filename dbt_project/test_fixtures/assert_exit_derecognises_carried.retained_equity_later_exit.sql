@@ -1,5 +1,7 @@
 -- gate: build gold_ownership_exits gold_entity_ownership gold_consolidated_trial_balance gold_acquisition_adjustments gold_business_combination_journal gold_business_disposal_journal gold_consolidation_adjustments gold_equity_method_associates gold_fx_revaluation gold_goodwill_amortisation_journal gold_ic_reconciliation gold_ic_eliminations gold_nci_attribution_journal gold_ownership_exit_journal gold_ic_side_slices gold_fully_consolidated_tb assert_disposal_hand_table assert_disposal_journal_balances assert_disposal_gain_loss_exists assert_exit_out_of_scope_named assert_exit_accounts_declared assert_exit_derecognises_carried assert_end_to_end_bs_balances
--- gate: expect assert_exit_derecognises_carried flag 1 main_account=ZZ3600
+-- gate: expect assert_exit_derecognises_carried pass
+-- gate: expect assert_exit_accounts_declared pass
+-- gate: expect assert_end_to_end_bs_balances pass
 -- konsolidat#310 K2.4a: an equity exit whose window a Business Disposal bounds, the disposal keeping an 'equity' stake,
 -- must also take out the stake that disposal booked on the root's retained_interest_account (line 106).
 -- Fixture D (ZZRV): fixture A (assert_disposal_hand_table.retained_equity.sql, its header works out the disposal) with
@@ -10,8 +12,10 @@
 -- Hand figures (Dr positive): P3 EQ_INVEST +30 | EQ_INCOME -30 (30% x 100). P4 exit EXIT_ZZRG_ZZRV_2026_4: line 105
 -- Cr EQ_INVEST 30 and Cr ZZ3600 360, line 199 Dr ZZ4960 390. Before K2.4b the exit window starts at the disposal
 -- period + 1, so line 106 is outside it: the journal posts 105 EQ_INVEST -30 and 199 ZZ4960 +30 only, and 360 stays
--- on ZZ3600. The test flags it: one row, main_account ZZ3600, cumulative 360 at the anchor P4. Before K2.4a the
--- test's account list had no retained_interest_account and it passed.
+-- on ZZ3600. The test flagged it (one row, main_account ZZ3600, cumulative 360 at the anchor P4) while this fixture
+-- was .must_flag (K2.4a); before K2.4a the test's account list had no retained_interest_account and it passed. With
+-- K2.4b the exit reverses the 360 and the test passes. The variant that must still flag is
+-- .retained_equity_exit_undeclared.must_flag.
 -- Inputs named so they exist (empty): epm_staging.consolidation_adjustments, epm_staging.ic_balances,
 -- epm_staging.ic_elimination_rules, epm_staging.intercompany_accounts, epm_staging.historical_equity_rates.
 -- konsol#348 S4-Q7 (a): the one Rate Set flagged Is Actuals.
