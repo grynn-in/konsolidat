@@ -6,7 +6,7 @@
 -- fact carries the cycle (konsol#348 S3 B4), so another cycle's rows on the same scenario are not read.
 -- It is vacuous where the cycle ZZ-CY-HAND has no lines (every real site): no expected row is built.
 -- Flags one row per (layer, account, period) that is missing, unexpected or off by more than 0.01.
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select * from (

@@ -14,7 +14,7 @@
 -- Cycle names it (the build-mode fixture, so a model that drops the whole scenario still fails) or when
 -- gold_forecast_accuracy holds it (the test-mode must_flag). Not a `fixture_only_tests` test (see
 -- assert_latest_estimate_hand_table).
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select

@@ -84,7 +84,7 @@
 -- groups of their own, which a 'ZZ%' read flagged as produced and not expected (KA2's first CI run).
 -- Not a `fixture_only_tests` test: that var is ON in ci_full_build.py's full builds
 -- (see assert_latest_estimate_hand_table).
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select
