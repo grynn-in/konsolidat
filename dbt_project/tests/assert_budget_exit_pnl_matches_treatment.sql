@@ -75,7 +75,8 @@ exits as (
     from {{ ref('gold_budget_ownership_exits') }} as x
     inner join policy as p
         on p.consolidation_group = x.consolidation_group
-    left join {{ exit_cuts_from_sources(ref('gold_budget_ownership_exits')) }} as c
+    {# include_retained_steps=false, as gold_budget_ownership_exits (K2.4 re-review, finding 1) #}
+    left join {{ exit_cuts_from_sources(ref('gold_budget_ownership_exits'), include_retained_steps=false) }} as c
         on c.g = x.consolidation_group and c.e = x.data_area_id
         and c.out_year = toUInt16(x.out_fiscal_year) and c.out_period = toUInt16(x.out_fiscal_period)
     where p.budget_exit_treatment = 'Follow ownership'

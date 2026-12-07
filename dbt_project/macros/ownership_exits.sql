@@ -180,13 +180,19 @@
                 toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1) as own_disposal,
                 {# PR #424 re-review round 3, finding 1: this row is E's own link (the node of E itself) #}
                 toUInt8(a.link_data_area_id = c.data_area_id) as own_link,
-                {# K2.4d: a node above E ended by a Business Disposal of it in its group that kept a stake at 'equity' #}
+                {# K2.4d: a node above E ended by a Business Disposal of it in its group that kept a stake at 'equity'.
+                   konsolidat#310 K2.4 re-review, finding 1: actuals only (include_retained_steps). The budget takes no
+                   step to equity before konsol#660 B1, so such an end must not cut its exit either. #}
+{%- if include_retained_steps %}
                 toUInt8(a.link_data_area_id != c.data_area_id and o.ended_by_retained = 1
                     and (o.consolidation_group, o.data_area_id, assumeNotNull(o.end_date)) in (
                         select consolidation_group, disposed_entity, disposal_date
                         from {{ source('epm_staging', 'business_disposals') }}
                         where retained_interest_method = 'equity' and toFloat64(retained_interest_pct) > 0.0
                     )) as ancestor_retained_equity
+{%- else %}
+                toUInt8(0) as ancestor_retained_equity
+{%- endif %}
             from ex_candidates as c
             inner join ex_ancestry as a
                 on a.consolidation_group = c.consolidation_group and a.data_area_id = c.data_area_id

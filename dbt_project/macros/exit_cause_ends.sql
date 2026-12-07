@@ -10,11 +10,12 @@
    take e out of the group, so it is not here; a method change or a lapsed declaration ends no link and is not here
    either. One exception (konsolidat#310 K2.4 review, finding 1): the end of a node above e on the date of that node's
    Business Disposal that kept a stake at 'equity' is kept although the stake's successor continues it, because e steps
-   to equity there and that step is its exit (K2.4d). A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
+   to equity there and that step is its exit (K2.4d). Actuals only: include_retained_steps=false (the budget, which takes
+   no step to equity before konsol#660 B1; K2.4 re-review, finding 1) leaves that exception out. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
    and the latest of those across paths (e leaves when its last path breaks): exit_cuts_from_sources() below.
 
    A macro returning a subquery, as declared_periods() is: used as `from {{ exit_cause_ends_from_sources() }} as ce`. #}
-{% macro exit_cause_ends_from_sources() %}
+{% macro exit_cause_ends_from_sources(include_retained_steps=true) %}
     (
         with chain_rows as (
             select distinct
@@ -41,6 +42,7 @@
         where (g, e, node_group, node_entity, row_to) not in (
             select g, e, node_group, node_entity, row_to from continued_ends
         )
+{%- if include_retained_steps %}
            {# konsolidat#310 K2.4 review, finding 1: a node above e whose Ownership Period ended on the date of a Business
               Disposal of that node in its group that kept a stake at 'equity'. The stake's successor continues the
               link, but e steps to equity there (K2.4d), so that end cuts e's exit #}
@@ -50,6 +52,7 @@
                    from {{ source('epm_staging', 'business_disposals') }}
                    where retained_interest_method = 'equity' and toFloat64(retained_interest_pct) > 0.0
                ))
+{%- endif %}
     )
 {% endmacro %}
 
@@ -72,8 +75,9 @@
    One row per exit whose cut falls inside a declared Regular period, before its last day (an end on the last day
    removes no days): g, e, out_year, out_period (F, the exit's key), cut_year, cut_period, span_start, span_end (the
    period that holds the cut, epm_staging.fiscal_periods), cut_on, has_cut = 1.
+   include_retained_steps is passed to exit_cause_ends_from_sources(): false for the budget's exits.
    Used as `left join {{ exit_cuts_from_sources(ref('gold_ownership_exits')) }} as c`. #}
-{% macro exit_cuts_from_sources(exits) %}
+{% macro exit_cuts_from_sources(exits, include_retained_steps=true) %}
     (
         with ec_regular as (
             select toUInt16(fiscal_year) as ry, toUInt16(fiscal_period) as rp,
@@ -101,7 +105,7 @@
             select w.g as g, w.e as e, w.out_year as out_year, w.out_period as out_period, ce.path_id as path_id,
                 min(ce.ended_on) as path_cut_on
             from ec_windows as w
-            inner join {{ exit_cause_ends_from_sources() }} as ce
+            inner join {{ exit_cause_ends_from_sources(include_retained_steps) }} as ce
                 on ce.g = w.g and ce.e = w.e
             where ce.ended_on > w.opens_after and ce.ended_on <= w.closes_on
             group by w.g, w.e, w.out_year, w.out_period, ce.path_id
