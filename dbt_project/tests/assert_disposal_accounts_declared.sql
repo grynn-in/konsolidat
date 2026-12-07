@@ -86,16 +86,19 @@
 --                               IFRS 9 alike (decided 5 Dec 2026). Fixtures: .retained_account_blank,
 --                               .retained_account_not_posting
 --   partial_period_treatment    the #347 refusal above, also when a stake is kept. Fixture: .pro_rate_retained_mid_period
---   retained_equity_descendants a stake kept at 'equity' in an entity that holds other entities at the disposal date:
---                               a consolidation_ancestry path through the disposed entity whose every link below it is
---                               held then, by its own owner, at a method other than 'none' (review round 2, finding 3;
---                               a link with no Ownership Period at all counts as held). Standing rule, refuse/report principle; not Deepak Pai's
---                               pick (K2.3 review finding 1). After the sale the weakest-link method makes the
---                               descendants 'equity' too, so they stay live and no exit journal takes them out, while
---                               line 106 already values the disposed entity with them inside: a double count. Refused
---                               until K2.4 builds the equity method after a disposal. A stake kept at 'none' is allowed:
---                               the descendants leave through the exit journal. Fixtures:
---                               .retained_equity_with_descendants.must_flag; .retained_none_with_descendants,
+--   retained_equity_descendants a stake kept at 'equity' in an entity that holds another entity at the equity method
+--                               at the disposal date: a consolidation_ancestry path through the disposed entity whose
+--                               every link below it is held then, by its own owner, at a method other than 'none'
+--                               (review round 2, finding 3; a link with no Ownership Period at all counts as held), and
+--                               at least one of those links at 'equity'. Standing rule, refuse/report principle; not
+--                               Deepak Pai's pick (K2.3 review finding 1). Such a descendant is an associate before
+--                               and after the sale, so no exit takes out the EQ_INVEST the group carried for it, while
+--                               line 106 values the disposed entity with it inside: a double count.
+--                               konsolidat#310 K2.4f narrowed it to that case: a descendant held line by line ('full' or
+--                               'proportional' links) steps to 'equity' after the sale, and since K2.4d that step is an
+--                               exit (macros/ownership_exits.sql), so its balances leave through the exit journal, as
+--                               they do for a stake kept at 'none'. Fixtures: .retained_equity_descendant_equity.must_flag;
+--                               .retained_equity_with_descendants (refused before K2.4f), .retained_none_with_descendants,
 --                               .retained_equity_descendant_transferred, .retained_equity_descendant_none (pass)
 -- Valid case that passes: .retained_stake. Not checked: a conflicting root method declaration, because the root declares
 -- no method (retained_interest_method lives on the disposal alone).
@@ -239,6 +242,9 @@ deal_ancestor_combination as (
 -- A link with no Ownership Period at all still counts as held (an unrecorded gap, as before; assert_ownership_chain_
 -- complete names it). Not refused: D transferred to another owner before the sale (.retained_equity_descendant_
 -- transferred), an indirect link below E that ended before it, D held at 'none' (.retained_equity_descendant_none).
+-- konsolidat#310 K2.4f: D counts only when one of those held links is at 'equity' (link_equity): D is an associate
+-- already and does not step to equity, so no exit takes it out. Every link 'full' or 'proportional': D's step to
+-- equity after the sale is an exit (K2.4d), not refused (.retained_equity_with_descendants).
 retained_equity_links as (
     select
         bd.name as deal,
@@ -276,7 +282,10 @@ retained_equity_link_held as (
         {# join_use_nulls = 0: a miss reads op.data_area_id '', so only matched periods are counted #}
         toUInt8(countIf(op.data_area_id != '') = 0
                 or countIf(op.data_area_id != '' and op.effective_date <= l.disposal_date
-                           and op.end_date >= l.disposal_date and op.consolidation_method != 'none') > 0) as held
+                           and op.end_date >= l.disposal_date and op.consolidation_method != 'none') > 0) as held,
+        {# K2.4f: this link is held at the equity method at the disposal date #}
+        toUInt8(countIf(op.data_area_id != '' and op.effective_date <= l.disposal_date
+                        and op.end_date >= l.disposal_date and op.consolidation_method = 'equity') > 0) as link_equity
     from retained_equity_links as l
     left join {{ source('epm_staging', 'ownership_periods') }} as op
         on op.consolidation_group = l.link_group
@@ -292,11 +301,11 @@ retained_equity_descendants as (
         deal,
         arrayStringConcat(arraySort(groupUniqArray(descendant)), ', ') as descendants
     from (
-        select deal, descendant, path_id, min(held) as path_held
+        select deal, descendant, path_id, min(held) as path_held, max(link_equity) as path_equity
         from retained_equity_link_held
         group by deal, descendant, path_id
     )
-    where path_held = 1
+    where path_held = 1 and path_equity = 1
     group by deal
 ),
 
@@ -571,7 +580,7 @@ judged as (
             c.is_refusal = 1 and c.field = 'held_through', concat('held through ', c.value, '''s Business Combination; a disposal of an indirectly held entity is not supported yet: the NCI at acquisition is booked on ', c.value, '''s rows, which the disposal journal does not read (konsolidat#310)'),
             c.is_refusal = 1 and c.field = 'same_period_event', concat(c.value, ' falls in the same period as this disposal: the disposal and exit journals count in whole periods, so they cannot tell two holdings of one entity apart inside one period, and a later derecognition would miss the NCI of the holding re-acquired there. This disposal is refused whether or not a later disposal is posted: date the re-acquisition, or the other disposal, in a later period (konsolidat#310)'),
             c.is_refusal = 1 and c.field = 'partial_period_treatment', 'disposal of a partly owned subsidiary mid-period under Pro-rate by days is not implemented until konsolidat#347: the NCI attribution ignores pro-rating',
-            c.is_refusal = 1 and c.field = 'retained_equity_descendants', concat('a stake kept at the equity method in an entity that holds ', c.value, ' is not supported until konsolidat#310 K2.4: after the sale ', c.value, ' would stay consolidated (the equity method on its chain keeps it live, and no exit journal takes it out), while line 106 already values the stake with ', c.value, ' inside it, so it would be counted twice. Keep the stake at ''none'' (IFRS 9), or wait for K2.4'),
+            c.is_refusal = 1 and c.field = 'retained_equity_descendants', concat('a stake kept at the equity method in an entity that holds ', c.value, ' at the equity method is not supported: ', c.value, ' is an associate before and after the sale, so no exit takes out what the group carried for it, while line 106 already values the stake with ', c.value, ' inside it, so it would be counted twice (konsolidat#310 K2.4f). Keep the stake at ''none'' (IFRS 9)'),
             c.is_refusal = 1 and c.field = 'retained_interest_method', concat('retained_interest_method ', c.value, ' does not fit the stake kept: a retained interest above 0 needs the method ''equity'' or ''none'' (IFRS 9), and a disposal that keeps nothing declares no method (konsolidat#310 K2.5)'),
             c.is_refusal = 1, concat('share_disposed_pct plus retained_interest_pct must equal the holding at the disposal date: ', c.value, ' (konsolidat#310 K2.5)'),
             c.value = '', 'missing',
