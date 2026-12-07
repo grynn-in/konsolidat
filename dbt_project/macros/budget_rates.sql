@@ -259,3 +259,147 @@
     ) as gaps
     where n > 0
 {% endmacro %}
+
+{#
+    konsol#660 B1, tasks T3 and T4 (built under the standing rule, not the product
+    owner's pick: Q1 a, line 106 for a stake kept at 'none' too; Q3 a, the Cycle
+    rate set's Closing rate for P).
+
+    The stake a Business Disposal keeps (retained_interest_pct > 0, method 'equity'
+    or 'none' alike, as gold_business_disposal_journal's line 106), once per approved
+    Cycle whose fiscal year holds the disposal period, translated into the group's
+    currency at THAT Cycle's Rate Set Closing rate for the disposal period (mapped
+    through rate_period_map(), as budget_rate_gaps()): the rate every other budget
+    balance-sheet line is translated at (BUD-3, konsol#592), never the actuals set.
+    A subquery, one row per (disposal, Cycle):
+
+      consolidation_group, data_area_id   the group and the disposed entity
+      stake_year, stake_period            the Regular period holding disposal_date
+                                          (deal_period_holds, lowest tuple)
+      deal, cycle, rate_set
+      retained_method                     retained_interest_method
+      retained_account                    the root's retained_interest_account
+      stake_currency, fair_value          retained_interest_currency and _fair_value
+      stake_amount                        fair_value x rate (1.0 in the group currency);
+                                          0 when block_rank > 0, never read then
+      block_rank, block_reason            0 '' posts; 1 the root's retained_interest_account
+                                          is blank; 2 no usable rate: not exactly one
+                                          Closing rate, positive and finite, in the
+                                          Cycle's set for (stake currency -> group
+                                          currency, rate period)
+
+    A blocked stake posts nothing for its exit in that Cycle's consolidations
+    (gold_fully_consolidated_budget), never a journal without the stake (the gain
+    would be short by its whole fair value) and never a fallback rate;
+    assert_budget_exit_treatment_declared (ERROR) names it. One definition, two
+    readers, so the model and the ERROR cannot disagree on what is blocked.
+    IN-subquery-free: the rate is a LEFT JOIN whose `hit` flag reads 0 on a miss
+    (join_use_nulls=0), never a null test.
+#}
+{% macro budget_retained_stakes() %}
+(
+    select
+        k.consolidation_group as consolidation_group,
+        k.data_area_id as data_area_id,
+        k.stake_year as stake_year,
+        k.stake_period as stake_period,
+        k.deal as deal,
+        k.cycle as cycle,
+        k.rate_set as rate_set,
+        k.retained_method as retained_method,
+        k.retained_account as retained_account,
+        k.group_currency as group_currency,
+        k.stake_currency as stake_currency,
+        k.fair_value as fair_value,
+        multiIf(
+            k.retained_account = '', toUInt8(1),
+            k.stake_currency != k.group_currency and cr.hit = 0, toUInt8(2),
+            toUInt8(0)) as block_rank,
+        multiIf(
+            block_rank = 1,
+                'a Business Disposal keeps a stake, and the root''s retained_interest_account (budget line 106) is blank',
+            block_rank = 2,
+                concat('the stake kept is in ', if(k.stake_currency = '', '(blank)', k.stake_currency),
+                       ', which Rate Set ', k.rate_set, ' of Cycle ', k.cycle,
+                       ' does not rate (one usable Closing rate into ', k.group_currency, ' for FY',
+                       toString(k.rate_year), ' P', toString(k.rate_period), ') for budget line 106'),
+            '') as block_reason,
+        if(block_rank = 0, k.fair_value * if(k.stake_currency = k.group_currency, 1.0, cr.closing_rate), 0.0)
+            as stake_amount
+    from (
+        select
+            bd.consolidation_group as consolidation_group,
+            bd.disposed_entity as data_area_id,
+            dp.stake_year as stake_year,
+            dp.stake_period as stake_period,
+            bd.name as deal,
+            cy.cycle_name as cycle,
+            cy.cycle_rate_set as rate_set,
+            bd.retained_interest_method as retained_method,
+            rt.retained_account as retained_account,
+            rt.group_currency as group_currency,
+            bd.retained_interest_currency as stake_currency,
+            toFloat64(bd.retained_interest_fair_value) as fair_value,
+            if(rpm.mapped = 1, rpm.rate_year, dp.stake_year) as rate_year,
+            if(rpm.mapped = 1, rpm.rate_period, dp.stake_period) as rate_period
+        from (
+            select name, consolidation_group, disposed_entity, disposal_date,
+                   retained_interest_method, retained_interest_fair_value, retained_interest_currency
+            from {{ source('epm_staging', 'business_disposals') }}
+            where toFloat64(retained_interest_pct) > 0
+        ) as bd
+        inner join (
+            select
+                d.name as deal,
+                argMin(toUInt16(fp.fiscal_year), (toUInt16(fp.fiscal_year), toUInt16(fp.fiscal_period))) as stake_year,
+                argMin(toUInt16(fp.fiscal_period), (toUInt16(fp.fiscal_year), toUInt16(fp.fiscal_period))) as stake_period
+            from {{ source('epm_staging', 'business_disposals') }} as d
+            cross join {{ source('epm_staging', 'fiscal_periods') }} as fp
+            where {{ deal_period_holds('fp', 'd.disposal_date') }}
+            group by d.name
+        ) as dp
+            on dp.deal = bd.name
+        inner join (
+            select consolidation_group,
+                   any(retained_interest_account) as retained_account,
+                   any(reporting_currency) as group_currency
+            from {{ source('epm_gold', 'consolidation_groups') }}
+            where data_area_id = ''
+            group by consolidation_group
+        ) as rt
+            on rt.consolidation_group = bd.consolidation_group
+        inner join (
+            select name as cycle_name,
+                   any(toUInt16(fiscal_year)) as cycle_year,
+                   any(rate_set) as cycle_rate_set
+            from {{ source('epm_staging', 'budget_cycles') }}
+            group by name
+        ) as cy
+            on cy.cycle_year = dp.stake_year
+        left join {{ rate_period_map() }} as rpm
+            on rpm.fiscal_year = dp.stake_year
+            and rpm.fiscal_period = dp.stake_period
+    ) as k
+    left join (
+        {# a usable key: exactly one Closing rate in the set, positive and finite #}
+        select
+            rate_set as r_set,
+            from_currency as r_from,
+            to_currency as r_to,
+            toUInt16(fiscal_year) as r_fy,
+            toUInt16(fiscal_period) as r_fp,
+            any(toFloat64(rate)) as closing_rate,
+            toUInt8(1) as hit
+        from {{ source('epm_staging', 'group_exchange_rates') }}
+        where rate_type = 'Closing'
+          and {{ budget_rate_set_predicate('rate_set') }}
+        group by r_set, r_from, r_to, r_fy, r_fp
+        having count() = 1 and isFinite(any(toFloat64(rate))) and any(toFloat64(rate)) > 0
+    ) as cr
+        on cr.r_set = k.rate_set
+        and cr.r_from = k.stake_currency
+        and cr.r_to = k.group_currency
+        and cr.r_fy = k.rate_year
+        and cr.r_fp = k.rate_period
+)
+{% endmacro %}
