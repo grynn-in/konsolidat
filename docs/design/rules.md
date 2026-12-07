@@ -13,10 +13,10 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **273** |
+| assertions | **274** |
 | carrying their reasoning | 247 |
-| citing the issue that caused them | 247 |
-| severity `warn` (reports, does not stop a build) | 38 |
+| citing the issue that caused them | 248 |
+| severity `warn` (reports, does not stop a build) | 39 |
 | severity `error` (stops the build, and its children) | 235 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
@@ -36,7 +36,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
-- [Other](#other) — 20
+- [Other](#other) — 21
 
 ---
 
@@ -2135,6 +2135,10 @@ Design: konsol .claude/memory/active/tasks-p1-round2.md, T8. Severity ERROR (the
 ### `retained_interest_valued`
 
 <sub>`warn` · `tests/assert_retained_interest_valued.sql` · konsolidat#310</sub>
+
+### `retained_none_held`
+
+<sub>`warn` · `tests/assert_retained_none_held.sql` · konsolidat#310</sub>
 
 ### `sliceless_layers_carry_no_dimension`
 
