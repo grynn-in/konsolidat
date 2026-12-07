@@ -9,6 +9,14 @@
 
       (a) step to equity: full or proportional in the previous declared period, equity now. The link continues, so
           the entity is still live and is no exit; its line-consolidated balances are not derecognised.
+          Not reported for the disposed entity itself when a Business Disposal of it in this group that keeps a stake
+          (retained_interest_pct > 0) falls in the previous period or this one (konsolidat#310 K2.3 review finding 3):
+          its disposal journal derecognised it and booked the stake kept (line 106), so the step to equity is the
+          correct result, not an omission. The same holds in every group above the disposal's (review round 2,
+          finding 6): a group whose consolidation_ancestry reaches the entity through a link of the disposal's group.
+          Its descendants are still reported. Fixtures: assert_disposal_hand_table.retained_equity (expects this test
+          to pass; WARN 1 before the fix) and .retained_disposal_in_subgroup (the disposal in sub-group ZZQS, seen
+          from the top group ZZQG; WARN 1 before round 2).
       (b) share drop through one path while another path still holds the entity: live in both periods, so not an
           exit; the effective share fell.
       (c) a layer-1 row (gold_consolidated_trial_balance) for an exited entity in or after its exit period, in a
@@ -54,7 +62,8 @@ os_marked as (
         *,
         lagInFrame(is_live, 1, toUInt8(0)) over w as prev_live,
         lagInFrame(consolidation_method, 1, '') over w as prev_method,
-        lagInFrame(effective_ownership_pct, 1, toFloat64(0)) over w as prev_pct
+        lagInFrame(effective_ownership_pct, 1, toFloat64(0)) over w as prev_pct,
+        lagInFrame(toUInt32(fiscal_year) * 1000 + fiscal_period, 1, toUInt32(0)) over w as prev_ord
     from os_state
     window w as (
         partition by consolidation_group, data_area_id
@@ -70,6 +79,37 @@ exits as (
     from {{ ref('gold_ownership_exits') }}
 ),
 
+{# K2.3 review finding 3: the period of each Business Disposal that keeps a stake, as the disposal journal finds it
+   (deal_period_holds(), the lowest Regular tuple). Review round 2, finding 6: for the disposal's own group and every
+   group above it, i.e. every group whose consolidation_ancestry reaches the disposed entity through a link of the
+   disposal's group (link_group); a group further up sees the same step to equity. #}
+retained_disposal_deals as (
+    select
+        bd.name as deal,
+        bd.consolidation_group as disposal_group,
+        bd.disposed_entity as data_area_id,
+        min(toUInt32(fp.fiscal_year) * 1000 + toUInt32(fp.fiscal_period)) as ord
+    from {{ source('epm_staging', 'business_disposals') }} as bd
+    cross join {{ source('epm_staging', 'fiscal_periods') }} as fp
+    where {{ deal_period_holds('fp', 'bd.disposal_date') }}
+      and toFloat64(bd.retained_interest_pct) > 0.0
+    group by bd.name, bd.consolidation_group, bd.disposed_entity
+),
+
+retained_disposal_ords as (
+    select disposal_group as consolidation_group, data_area_id, ord
+    from retained_disposal_deals
+
+    union all
+
+    select distinct a.consolidation_group as consolidation_group, d.data_area_id as data_area_id, d.ord as ord
+    from retained_disposal_deals as d
+    inner join {{ source('epm_staging', 'consolidation_ancestry') }} as a
+        on a.data_area_id = d.data_area_id
+        and a.link_group = d.disposal_group
+    where a.consolidation_group != d.disposal_group
+),
+
 case_a as (
     select consolidation_group, data_area_id, fiscal_year, fiscal_period,
         'step to equity' as case_name,
@@ -77,6 +117,10 @@ case_a as (
                'line-consolidated balances are not derecognised (konsol#310)') as detail
     from os_marked
     where is_live = 1 and prev_live = 1 and prev_method in ('full', 'proportional') and consolidation_method = 'equity'
+      and (consolidation_group, data_area_id, prev_ord) not in (
+          select consolidation_group, data_area_id, ord from retained_disposal_ords)
+      and (consolidation_group, data_area_id, toUInt32(fiscal_year) * 1000 + fiscal_period) not in (
+          select consolidation_group, data_area_id, ord from retained_disposal_ords)
 ),
 
 case_b as (

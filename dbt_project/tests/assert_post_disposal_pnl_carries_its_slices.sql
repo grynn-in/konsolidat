@@ -13,8 +13,13 @@
    removed_fraction is re-derived from the sources exactly as assert_partial_period_pnl_matches_treatment
    derives it (days after the disposal date to the period end, over the period's days; the deal period is
    the lowest Regular tuple whose span holds the date), so the model and this test cannot share a mistake.
-   Only groups whose root declares 'Pro-rate by days' and full disposals the journal posted are judged;
+   Only groups whose root declares 'Pro-rate by days' and disposals the journal posted are judged, a stake kept or
+   not (konsolidat#310 K2.3; line 106 posts on the balance-sheet retained_interest_account, so line 199 is still the
+   only other disposal line on a P&L account);
    that sibling test judges the account totals and every other treatment.
+   Fixture .retained_stake.must_flag (konsolidat#310 K2.3 review round 2, finding 1) seeds a disposal that keeps 40% with
+   line 105 posted blank, and flags the same five rows as .must_flag; with the old `retained_interest_pct <= 0.0`
+   filter restored here it passes, so it pins that a disposal keeping a stake is judged.
 
    On the base, a revenue of -3,000 on two cost centres (-1,800 / -1,200), disposed on the 20th of a 30-day
    period, posted +1,000 on the blank slice: each cost centre kept its whole P&L. A difference of more than
@@ -55,7 +60,6 @@ disposals as (
     cross join calendar as c
     where c.start_date <= bd.disposal_date
       and c.end_date >= bd.disposal_date
-      and toFloat64(bd.retained_interest_pct) <= 0.0
       and (bd.consolidation_group, bd.disposed_entity, c.fy, c.fp) in (
           select consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period)
           from {{ ref('gold_business_disposal_journal') }}

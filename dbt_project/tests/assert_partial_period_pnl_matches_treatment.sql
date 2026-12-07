@@ -13,7 +13,7 @@
    acquisition: removed_fraction = days from the period start up to the day before the deal date, over the
        period's days (an acquisition on the 11th of a 31-day month removes 10/31); none when the deal is on
        the first day.
-   full disposal: removed_fraction = days after the deal date to the period end, over the period's days; none
+   disposal (a stake kept or not, konsolidat#310 K2.3): removed_fraction = days after the deal date to the period end, over the period's days; none
        when the deal is on the last day. The deal day belongs to the group on both sides.
    Expected 0 (no adjustment at all) for 'Whole period', 'Stub trial balance' (the uploaded period is the
    stub, used unscaled), an undeclared treatment, every other period, and a deal on a boundary day.
@@ -78,7 +78,6 @@ disposals as (
     cross join calendar as c
     where c.start_date <= bd.disposal_date
       and c.end_date >= bd.disposal_date
-      and toFloat64(bd.retained_interest_pct) <= 0.0
       {# review F2: the journal posts a disposal whole or not at all (a disposal with no governed Closing rate posts
          nothing, and assert_deal_rate_resolved names the rate), so a disposal with no journal row in its period has
          no line 105 to expect. Any row of the journal counts; a posted disposal that lacks line 105 still flags. #}

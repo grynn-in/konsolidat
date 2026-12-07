@@ -6,7 +6,8 @@
 -- subsidiary (owned before the first trial balance, no Business Combination), which is a topside line in
 -- gold_consolidation_adjustments. assert_disposal_accounts_declared refuses that disposal by name; this test is the
 -- post-condition on the result, whatever the cause.
--- Flags a full Business Disposal (retained_interest_pct = 0; part 2 of #310 widens this to a retained interest) when
+-- Flags a Business Disposal, a stake kept or not (konsolidat#310 K2.3: a disposal that keeps a stake derecognises the
+-- whole subsidiary, NCI included, IFRS 10.B98(a)(ii); before K2.3 full disposals only), when
 -- the disposed entity's cumulative balance on the group root's nci_account in gold_fully_consolidated_tb, summed
 -- over every layer and every period up to AND including the disposal period (ord = fiscal_year x 1000 +
 -- fiscal_period; macro disposal_window_starts()), is not 0 within materiality_floor(). Every layer counts: the entity
@@ -14,7 +15,9 @@
 -- nci_account is assert_disposal_accounts_declared's.
 -- Severity ERROR: NCI left on a sold entity is a wrong consolidated balance sheet.
 -- Fixtures: .sql (fixture B of assert_disposal_hand_table, a Business Combination acquisition: -270 - 30 + 300 = 0,
--- passes) and .legacy_topside.must_flag (opening NCI -240 on a topside line: flags 1).
+-- passes), .legacy_topside.must_flag (opening NCI -240 on a topside line: flags 1) and
+-- assert_disposal_hand_table.retained_partly_owned (fixture C, 40% sold and 30% kept: -270 - 30 + 300 = 0, passes;
+-- with the journal of the base, which posted nothing for it, ZZ3400 kept -300 and the disposal was out of scope).
 {{ config(severity='error') }}
 
 with root as (
@@ -24,10 +27,9 @@ with root as (
     group by consolidation_group
 ),
 
-full_disposals as (
+submitted_disposals as (
     select name as deal, disposal_date
     from {{ source('epm_staging', 'business_disposals') }}
-    where toFloat64(retained_interest_pct) <= 0.0
 ),
 
 disposals as (
@@ -39,7 +41,7 @@ disposals as (
         f.disposal_date as disposal_date,
         r.nci_account as nci_account
     from {{ disposal_window_starts() }} as w
-    inner join full_disposals as f
+    inner join submitted_disposals as f
         on f.deal = w.deal
     inner join root as r
         on r.consolidation_group = w.consolidation_group

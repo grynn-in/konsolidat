@@ -28,9 +28,12 @@
 -- rate_period_map() (so a Closing period would ask for its year's last Regular period's rates, as every
 -- trial-balance translation does). A currency equal to the group currency translates at 1 and needs no rate.
 --
--- Scope follows the journals: every submitted Business Combination; a Business Disposal with
--- retained_interest_pct = 0 (a disposal that keeps an interest posts nothing and is named by
--- assert_disposal_gain_loss_exists). A deal whose group has no root row or whose date is outside the declared
+-- Scope follows the journals: every submitted Business Combination; every submitted Business Disposal, a stake
+-- kept or not (konsolidat#310 K2.3: a disposal that keeps a stake posts its journal, so its entity, proceeds and
+-- header currencies need rates as a full disposal's do; before K2.3 only retained_interest_pct = 0 was read here.
+-- Fixture .retained_proceeds_unrated.must_flag); and, for a disposal that keeps a stake (konsolidat#310 K2.5), the
+-- pair retained_interest_currency to the group currency, which the journal's line 106 translates (fixtures .retained_interest_currency.must_flag and
+-- .retained_interest_currency_rated). A deal whose group has no root row or whose date is outside the declared
 -- calendar has no period to look a rate up for; assert_acquisition_accounts_declared names those.
 -- Reported: deal, kind ('business_combination' | 'business_disposal'), from_currency, to_currency, and the
 -- deal's fiscal_year / fiscal_period. NOT IN rather than a LEFT JOIN null test (join_use_nulls = 0).
@@ -132,7 +135,30 @@ deals as (
     left join {{ rate_period_map() }} as rpm
         on rpm.fiscal_year = dp.fiscal_year
         and rpm.fiscal_period = dp.fiscal_period
-    where toFloat64(bd.retained_interest_pct) <= 0.0
+),
+
+-- konsolidat#310 K2.5: a disposal that keeps a stake values it at retained_interest_fair_value, stated in
+-- retained_interest_currency, so that currency needs a Closing rate to the group currency for the disposal period.
+-- One row per such disposal; a blank currency reads '' and is named as a pair with no rate.
+retained_deals as (
+    select
+        bd.name as deal,
+        'business_disposal' as kind,
+        bd.retained_interest_currency as from_currency,
+        r.reporting_currency as to_currency,
+        dp.fiscal_year as fiscal_year,
+        dp.fiscal_period as fiscal_period,
+        if(rpm.mapped = 1, rpm.rate_year, dp.fiscal_year) as rate_year,
+        if(rpm.mapped = 1, rpm.rate_period, dp.fiscal_period) as rate_period
+    from {{ source('epm_staging', 'business_disposals') }} as bd
+    inner join root as r
+        on r.consolidation_group = bd.consolidation_group
+    inner join disposal_period as dp
+        on dp.deal = bd.name
+    left join {{ rate_period_map() }} as rpm
+        on rpm.fiscal_year = dp.fiscal_year
+        and rpm.fiscal_period = dp.fiscal_period
+    where toFloat64(bd.retained_interest_pct) > 0.0
 ),
 
 -- the currency of every line the journals translate, by document
@@ -227,6 +253,12 @@ needed as (
     where d.kind = 'business_combination'
       and d.nci_measurement = 'full'
       and d.share_acquired_pct < 100.0
+
+    union all
+
+    select
+        deal, kind, from_currency, to_currency, fiscal_year, fiscal_period, rate_year, rate_period
+    from retained_deals
 )
 
 select distinct

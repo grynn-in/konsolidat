@@ -1351,12 +1351,12 @@ models:
       governed Closing rate for its period posts nothing, and
       assert_deal_rate_resolved names the pair (row J9). assert_disposal_accounts_declared
       stops the build on a disposal whose group has not declared an account this journal
-      posts to, and refuses by name a disposal of a partly owned subsidiary, a partial
-      disposal and a retained interest (the entity is held below 100% in
-      gold_entity_ownership at the disposal period, or share_disposed_pct is below the
-      holding, or retained_interest_pct > 0: the journal derecognises the deal's opening
-      NCI only, not the nci_attribution layer's, and recycles the whole CTA where IAS 21.48B
-      recycles the parent's share; not implemented, konsolidat#310, row J12);
+      posts to. A disposal that keeps a stake (retained_interest_pct > 0, konsolidat#310
+      K2.3, Deepak Pai 5 Dec 2026) derecognises the whole subsidiary as a full sale does
+      and books the stake kept at fair value (retained_interest_fair_value at the
+      Closing rate) on the root's retained_interest_account, line 106 'retained_interest',
+      for method 'equity' and 'none' alike (IFRS 10.25(b), B98(b)(iii), IAS 28.32); with
+      no retained_interest_account or an unrated retained currency it posts nothing;
       assert_disposal_has_balances warns on a disposal whose entity has no
       trial-balance row through the disposal period (nothing to derecognise); the root
       row is read with any() per column and assert_consolidation_group_root_unique stops
@@ -1394,13 +1394,13 @@ models:
         tests:
           - not_null
       - name: line_no
-        description: "0 for every derecognised line; 101 goodwill, 102 fva, 103 cta, 104 nci, 105 post_disposal_pnl (Pro-rate by days, #171), 110+idx proceeds (110 for the header figure), 199 gain_loss"
+        description: "0 for every derecognised line; 101 goodwill, 102 fva, 103 cta, 104 nci, 105 post_disposal_pnl (Pro-rate by days, #171), 106 retained_interest (the stake kept, konsolidat#310 K2.3), 110+idx proceeds (110 for the header figure), 199 gain_loss"
       - name: account_role
-        description: "derecognised, goodwill, fva, cta, nci, post_disposal_pnl, proceeds, gain_loss"
+        description: "derecognised, goodwill, fva, cta, nci, post_disposal_pnl, retained_interest, proceeds, gain_loss"
         tests:
           - accepted_values:
               arguments:
-                values: ['derecognised', 'goodwill', 'fva', 'cta', 'nci', 'post_disposal_pnl', 'proceeds', 'gain_loss']
+                values: ['derecognised', 'goodwill', 'fva', 'cta', 'nci', 'post_disposal_pnl', 'retained_interest', 'proceeds', 'gain_loss']
       - name: deal
         description: "The Business Disposal document name"
 

@@ -7,17 +7,19 @@
 -- BUILD, and assert_disposal_gain_loss_exists must FAIL with exactly `Got 1 result` on these rows;
 -- assert_cta_recycled_on_disposal PASSes (the entity's accumulated CTA is 0 at rate 1.0, so no recycling is owed).
 -- Since row J12 the disposal guard assert_disposal_accounts_declared refuses this disposal by name first
--- (retained_interest_pct > 0: partial disposals are not implemented, konsolidat#310; `Got 1 result` there too), and it reads
+-- (since konsolidat#310 K2.5, among others: the root declares no retained_interest_account), and it reads
 -- only sources + chart, so dbt runs it before the journal and its FAIL would SKIP the journal and the gain/loss
 -- test — the `--exclude` selects the guard out so the gate reaches assert_disposal_gain_loss_exists (row J12b).
 -- Both refusals name the same deal; this fixture proves the gain/loss one.
 --
 -- business_disposal.sql (the J2 deal disposed of one year later for 9,000 USD) with ONE change: the Business
 -- Disposal BD-ZZG-ZZS-2027-03-15 sells 80% and keeps a retained interest of 20% (share_disposed_pct 80,
--- retained_interest_pct 20). gold_business_disposal_journal posts only full disposals (retained_interest_pct = 0):
--- the remeasurement of a retained interest is out of scope (design §5, §7), so the model posts NOTHING for this
--- deal, and the submitted disposal has no `gain_loss` line. assert_disposal_gain_loss_exists must name it: a
--- submitted disposal the warehouse did not account for is an error the accountant has to see, not silence.
+-- retained_interest_pct 20, method 'equity', fair value 2,000 USD). Since konsolidat#310 K2.3 the journal posts a
+-- disposal that keeps a stake (line 106 at fair value on the root's retained_interest_account), but this root
+-- declares no retained_interest_account, so the journal posts NOTHING for the deal rather than a journal without the
+-- stake, and the submitted disposal has no `gain_loss` line. assert_disposal_gain_loss_exists must name it: a
+-- submitted disposal the warehouse did not account for is an error the accountant has to see, not silence. (Before
+-- K2.3 it posted nothing because it kept a stake at all.)
 --
 -- Everything else is business_disposal.sql verbatim: group ZZG (USD; accounts ZZ1800 goodwill | ZZ1900 FVA |
 -- ZZ3500 investment | ZZ3400 NCI | ZZ4900 bargain gain | ZZ4950 disposal gain/loss | ZZ1000 proceeds |
@@ -185,9 +187,10 @@ VALUES
   ('BC-ZZG-ZZS-2026-03-15', 4, 'ZZ3000', -100, 0, 'Share capital'),
   ('BC-ZZG-ZZS-2026-03-15', 5, 'ZZ3100', -550, 0, 'Retained earnings at acquisition');
 INSERT INTO epm_staging.business_disposals
-  (name, consolidation_group, disposed_entity, disposal_date, share_disposed_pct, retained_interest_pct, proceeds_currency, total_proceeds, ownership_period)
+  (name, consolidation_group, disposed_entity, disposal_date, share_disposed_pct, retained_interest_pct, proceeds_currency, total_proceeds, ownership_period, retained_interest_method, retained_interest_fair_value, retained_interest_currency)
 VALUES
-  ('BD-ZZG-ZZS-2027-03-15', 'ZZG', 'ZZS', '2027-03-15', 80, 20, 'USD', 9000, 'ZZ-OP-ZZS-1');
+  ('BD-ZZG-ZZS-2027-03-15', 'ZZG', 'ZZS', '2027-03-15', 80, 20, 'USD', 9000, 'ZZ-OP-ZZS-1', 'equity', 2000, 'USD');
+-- konsolidat#310 K2.5: the retained stake declares its method, fair value and currency, as assert_deal_rate_resolved now names a stake with no currency.
 INSERT INTO epm_staging.business_disposal_proceeds
   (parent, idx, component, amount, currency, settlement_date, description)
 VALUES

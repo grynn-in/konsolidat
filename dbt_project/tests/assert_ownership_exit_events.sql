@@ -2,8 +2,10 @@
     konsolidat#335, option A (Deepak Pai, 14 Nov 2026), task X1: the exit events of macros/ownership_exits().
 
     An exit event: E is live in G (complete chain, method full, proportional or equity) in the previous
-    declared period, is not live in a period F, and was not ended by a full Business Disposal. A successor
-    period or an owner-to-owner transfer keeps E live, so it is not an exit (konsol#305-Q1-1).
+    declared period, is not live in a period F, and was not ended by a Business Disposal. A successor
+    period or an owner-to-owner transfer keeps E live, so it is not an exit (konsol#305-Q1-1). A disposal
+    that keeps a stake (retained interest > 0, konsolidat#310 K2.2) is a disposal too: its successor at
+    method 'none' or 'equity' is not an exit, as the disposal journal derecognises the subsidiary.
     The event's period P (#358 review F1) is the Regular period whose declared span holds the end date that
     caused it (lowest tuple), as a full disposal's period holds its disposal_date: E is derecognised by the end
     of the period the group last held it in (IFRS 10.25). With no such end date, or none a Regular period
@@ -73,7 +75,6 @@ own as (
         toUInt8(is_disposal = 1 and (consolidation_group, data_area_id, end_date) in (
        select consolidation_group, disposed_entity, disposal_date
        from {{ source('epm_staging', 'business_disposals') }}
-       where toFloat64(retained_interest_pct) <= 0.0
         )) as o_disposed
     from {{ source('epm_staging', 'ownership_periods') }}
 ),

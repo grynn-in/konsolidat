@@ -1,12 +1,13 @@
--- gate: expect assert_partial_period_treatment_declared flag 3
+-- gate: expect assert_partial_period_treatment_declared flag 4
 -- gate: build gold_ownership_exits assert_partial_period_treatment_declared
--- konsolidat#171 step 2c (decisions: Deepak Pai, 18 Sep 2026; 10 Nov 2026 Q1 A). A mid-period business combination or full disposal whose group root
+-- konsolidat#171 step 2c (decisions: Deepak Pai, 18 Sep 2026; 10 Nov 2026 Q1 A). A mid-period business combination or disposal whose group root
 -- does not declare Whole period | Pro-rate by days | Stub trial balance is refused at ERROR severity.
--- Flagged (3): ZZG root '' with BC ZZS 2026-03-11 and full BD ZZD 2026-09-20; ZZH root 'Pro rata' (not one of
--- the three) with BC ZZW 2026-02-14.
--- Not flagged: first-day BC ZZT 2026-04-01; last-day BD ZZU 2026-06-30; BD ZZV 2026-05-10 retaining 40% (partial
--- disposal, out of scope); BC ZZY 2026-01-01 (P1 first day); BD ZZZ 2026-12-31 (P12 last day); ZZK root
--- 'Pro-rate by days' with BC ZZX 2026-02-14.
+-- Flagged (4): ZZG root '' with BC ZZS 2026-03-11, full BD ZZD 2026-09-20 and BD ZZV 2026-05-10 keeping 40%
+-- (konsolidat#310 K2.3: a disposal that keeps a stake posts its journal, line 105 included, so its mid-period P&L
+-- needs a declared treatment like a full one; flagged 3 before); ZZH root 'Pro rata' (not one of the three) with
+-- BC ZZW 2026-02-14.
+-- Not flagged: first-day BC ZZT 2026-04-01; last-day BD ZZU 2026-06-30; BC ZZY 2026-01-01 (P1 first day); BD ZZZ
+-- 2026-12-31 (P12 last day); ZZK root 'Pro-rate by days' with BC ZZX 2026-02-14.
 -- Calendar: calendar-month FY2026, P0 Opening and P13 Closing and P14 Adjustment on 2026-12-31 (never hold a deal).
 -- Source rows are submitted deals only (the tables hold nothing else).
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS partial_period_treatment String DEFAULT '';

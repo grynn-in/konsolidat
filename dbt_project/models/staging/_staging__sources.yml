@@ -122,7 +122,9 @@ sources:
           - name: exit_gain_loss_account
             description: "Account an ownership exit posts its gain or loss to (konsolidat#335): the balancing line when an entity leaves a group by an Ownership Period end that is neither a Business Disposal nor a successor or owner transfer. May equal disposal_gain_loss_account; there is no fallback to it. Declared by the group; '' until declared. Second to last column of the table, as in konsol."
           - name: budget_exit_treatment
-            description: "Budget exit treatment declared on the group root (konsol#552): 'Follow ownership' or 'As approved, scope line' (refused until step 2); '' = undeclared, an ERROR when an exit falls inside an approved Budget Cycle's year. Last column of the table, as in konsol."
+            description: "Budget exit treatment declared on the group root (konsol#552): 'Follow ownership' or 'As approved, scope line' (refused until step 2); '' = undeclared, an ERROR when an exit falls inside an approved Budget Cycle's year. Second to last column of the table, as in konsol."
+          - name: retained_interest_account
+            description: "Account an IFRS 9 retained stake posts to, on the group root (konsolidat#310). Declared by the group; '' until declared. Last column of the table, as in konsol."
 
   - name: budget_raw
     description: >
@@ -410,6 +412,14 @@ sources:
             description: "Sum of the proceeds lines translated to group currency, as konsol computed it."
           - name: ownership_period
             description: "The Ownership Period konsol closed on submit."
+          - name: retained_interest_fair_value
+            description: "Fair value of the retained stake at disposal, in retained_interest_currency; 0 when nothing is kept."
+          - name: retained_interest_currency
+            description: "ISO code retained_interest_fair_value is stated in."
+          - name: retained_interest_method
+            description: "How the retained stake is carried: 'equity' (an associate, equity method) or 'none' (nothing kept, or an IFRS 9 stake); blank when nothing is kept."
+          - name: retained_ownership_period
+            description: "The successor Ownership Period konsol creates on submit for the retained stake; blank when nothing is kept."
       - name: business_disposal_proceeds
         description: >
           konsolidat#198: the proceeds lines of a Business Disposal, one per

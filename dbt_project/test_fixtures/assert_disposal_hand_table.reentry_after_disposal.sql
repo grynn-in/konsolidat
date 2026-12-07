@@ -2,6 +2,8 @@
 -- gate: expect assert_disposal_hand_table pass
 -- gate: expect assert_disposal_journal_balances pass
 -- gate: expect assert_cta_recycled_on_disposal pass
+-- Named so it exists (empty): epm_gold.gold_fully_consolidated_tb, which assert_disposal_hand_table reads for
+-- .retained_equity's period after the sale (konsolidat#310 K2.3 review round 2, finding 5).
 -- konsolidat#310 Q3 B, PR #424 review finding 1 (HIGH): the disposal journal derecognises only what the group carries
 -- for the CURRENT holding. A second disposal after a re-entry must not reverse the first holding again.
 -- Group ZZRG (USD; IFRS, Impairment only, Whole period). Entity ZZRE (EUR), 100% full in two holdings:
