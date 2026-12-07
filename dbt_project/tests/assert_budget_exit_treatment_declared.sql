@@ -15,13 +15,22 @@
         budget line 105, the actuals journal and the actuals ERROR cut on; konsolidat#652 review, findings 1 and 5:
         an exit no link end caused is never mid-period, nor is one whose cut falls before P) and the root's
         partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance.
+     4. (konsol#660 B1, task T4; standing rule, not the product owner's pick) A 'disposal' exit whose Business Disposal
+        kept a stake that cannot post line 106 in some approved Cycle (budget_retained_stakes(), macros/budget_rates.sql,
+        the definition gold_fully_consolidated_budget reads): the root's retained_interest_account is blank, or the
+        stake's currency has no single usable Closing rate in that Cycle's Rate Set for the exit period. The exit then
+        posts nothing in that Cycle (no fallback), so the build stops here.
+   Also judged (T5): an exit with method_before 'equity' of an entity whose stake was kept at 'equity' by an earlier
+   Business Disposal in that fiscal year; the budget reverses the stake's line 106 there against the account of the exit's
+   kind (rule 2; rules 1 and 4 hold already for the disposal, and rule 3 does not apply: the budget cuts no equity P&L).
    A root row that is missing reads as blank (join_use_nulls=0 fills the default), so it is flagged by rule 1.
 
    Fixtures: dbt_project/test_fixtures/assert_budget_exit_treatment_declared.must_flag.sql (flags 5),
    assert_budget_exit_treatment_declared.sql (all declared, passes) and
    assert_budget_exit_treatment_declared.equity_associate.sql (an equity associate exits mid-period, nothing declared,
    passes), .transfer_then_lapse.sql (no link end caused the exit, passes) and .end_before_exit_period.sql (the cut
-   falls before the exit period, passes). #}
+   falls before the exit period, passes); .retained_account_blank.must_flag.sql and .retained_unrated.must_flag.sql
+   (rule 4, flag 1 each). #}
 with cycle_years as (
     select distinct fiscal_year as fiscal_year
     from {{ source('epm_staging', 'budget_cycles') }}
@@ -53,6 +62,27 @@ exit_spans as (
     group by span_year, span_period
 ),
 
+{# konsol#660 B1 T4: the stakes that cannot post, one reason per (G, E, period): a blank account first #}
+blocked_stakes as (
+    select
+        consolidation_group,
+        data_area_id,
+        stake_year,
+        stake_period,
+        argMin(block_reason, (block_rank, cycle)) as stake_reason
+    from {{ budget_retained_stakes() }}
+    where block_rank > 0
+    group by consolidation_group, data_area_id, stake_year, stake_period
+),
+
+{# konsol#660 B1 T5: the disposals that kept a stake at 'equity', as ords, for the later exit of the stake #}
+equity_stake_ords as (
+    select consolidation_group, data_area_id, stake_year, min(toUInt32(stake_year) * 1000 + stake_period) as first_stake_ord
+    from {{ budget_retained_stakes() }}
+    where retained_method = 'equity'
+    group by consolidation_group, data_area_id, stake_year
+),
+
 exits as (
     select
         x.consolidation_group as consolidation_group,
@@ -61,14 +91,30 @@ exits as (
         x.fiscal_period as fiscal_period,
         x.cut_date as cut_date,
         x.exit_kind as exit_kind,
+        x.method_before as method_before,
+        {# join_use_nulls=0: no blocked stake reads '' #}
+        bs.stake_reason as stake_reason,
         {# join_use_nulls=0: an exit period with no Regular span reads 1970-01-01 twice, so nothing is mid-period #}
         sp.span_start as span_start,
         sp.span_end as span_end
     from {{ ref('gold_budget_ownership_exits') }} as x
     left join exit_spans as sp
         on sp.span_year = toUInt16(x.fiscal_year) and sp.span_period = toUInt16(x.fiscal_period)
+    left join blocked_stakes as bs
+        on bs.consolidation_group = x.consolidation_group
+        and bs.data_area_id = x.data_area_id
+        and bs.stake_year = toUInt16(x.fiscal_year)
+        and bs.stake_period = toUInt16(x.fiscal_period)
+    {# join_use_nulls=0: no stake kept at 'equity' that year reads 0 #}
+    left join equity_stake_ords as es
+        on es.consolidation_group = x.consolidation_group
+        and es.data_area_id = x.data_area_id
+        and es.stake_year = toUInt16(x.fiscal_year)
     where x.fiscal_year in (select fiscal_year from cycle_years)
-      and x.method_before in ('full', 'proportional')
+      and (x.method_before in ('full', 'proportional')
+           or (x.method_before = 'equity'
+               and es.first_stake_ord > 0
+               and es.first_stake_ord < toUInt32(x.fiscal_year) * 1000 + x.fiscal_period))
 ),
 
 judged as (
@@ -86,7 +132,10 @@ judged as (
                 'Follow ownership needs exit_gain_loss_account on the root for a bare exit, and it is blank',
             e.exit_kind = 'disposal' and r.disposal_gain_loss_account = '',
                 'Follow ownership needs disposal_gain_loss_account on the root for a disposal exit, and it is blank',
-            isNotNull(e.cut_date) and e.cut_date >= e.span_start and e.cut_date < e.span_end
+            e.exit_kind = 'disposal' and e.stake_reason != '',
+                e.stake_reason,
+            e.method_before != 'equity'
+                and isNotNull(e.cut_date) and e.cut_date >= e.span_start and e.cut_date < e.span_end
                 and r.partial_period_treatment not in ('Whole period', 'Pro-rate by days', 'Stub trial balance'),
                 'mid-period exit; partial_period_treatment is not Whole period, Pro-rate by days or Stub trial balance',
             ''
