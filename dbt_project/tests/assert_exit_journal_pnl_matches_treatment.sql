@@ -29,7 +29,9 @@
    stake's successor Ownership Period continues the ancestor's link. Fixture
    assert_disposal_hand_table.retained_equity_with_descendants_pro_rate (E3: ZZQA sold on 2026-02-15, ZZQB's revenue
    of -40 in February): ZZQB's line 106 on ZZ4000 is +40 x 13/28 = +18.571429. Judged on its own, per account summed
-   over the slices, so a model and a re-derivation that agree on no cut still flag. #}
+   over the slices, so a model and a re-derivation that agree on no cut still flag. K2.4 re-review, finding 2: fixture
+   .retained_equity_dead_path (ZZKB moved from ZZKA to ZZKX on 31 Jan, ZZKA sold on 15 Feb keeping 'equity', ZZKB's link
+   under ZZKX ended on 10 Feb): the cut is 10 Feb, line 106 on ZZ4000 +40 x 18/28 = +25.714286. #}
 with policy as (
     select consolidation_group,
         any(partial_period_treatment) as partial_period_treatment
@@ -137,12 +139,31 @@ from (
 
     union all
 
+    {# K2.4 re-review, finding 2: fixture .retained_equity_dead_path. ZZKB left ZZKA for ZZKX on 2026-01-31, ZZKA's
+       retained-equity disposal on 15 Feb is on a dead path, so ZZKB's own end on 10 Feb is the cut: +40 x 18/28 #}
+    select * from (
+        select 'ZZKH' as consolidation_group, 'ZZKB' as data_area_id, toUInt16(2026) as p_year, toUInt16(2) as p_period,
+            'ZZ4000' as main_account, toFloat64(40.0 * 18 / 28) as hand_amount, toFloat64(0) as journal_amount
+    )
+    where 'ZZKA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
     select consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period), main_account,
         toFloat64(0), toFloat64(adjustment_amount)
     from {{ ref('gold_ownership_exit_journal') }}
     where account_role = 'post_exit_pnl'
       and consolidation_group = 'ZZRG' and data_area_id = 'ZZQB'
       and 'ZZQA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    select consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period), main_account,
+        toFloat64(0), toFloat64(adjustment_amount)
+    from {{ ref('gold_ownership_exit_journal') }}
+    where account_role = 'post_exit_pnl'
+      and consolidation_group = 'ZZKH' and data_area_id = 'ZZKB'
+      and 'ZZKA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
 )
 group by consolidation_group, data_area_id, p_year, p_period, main_account
 having abs(actual_total - expected_total) > 0.01
