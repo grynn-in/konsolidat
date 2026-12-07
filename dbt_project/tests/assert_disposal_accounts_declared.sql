@@ -100,6 +100,11 @@
 --                               they do for a stake kept at 'none'. Fixtures: .retained_equity_descendant_equity.must_flag;
 --                               .retained_equity_with_descendants (refused before K2.4f), .retained_none_with_descendants,
 --                               .retained_equity_descendant_transferred, .retained_equity_descendant_none (pass)
+--   retained_equity_other_path  a descendant held through the disposed entity on a held path that is also held on a path
+--                               without it, or whose method is declared the day after the sale: it does not step to
+--                               equity, so the share held through the disposed entity would be counted twice (konsolidat#310
+--                               K2.4 review, finding 2; standing rule, NOT Deepak Pai's pick). Fixture:
+--                               .retained_equity_multipath.must_flag
 -- Valid case that passes: .retained_stake. Not checked: a conflicting root method declaration, because the root declares
 -- no method (retained_interest_method lives on the disposal alone).
 -- Not checked here: the acquisition journal's accounts and policies are assert_acquisition_accounts_declared's.
@@ -309,6 +314,96 @@ retained_equity_descendants as (
     group by deal
 ),
 
+-- konsolidat#310 K2.4 review, finding 2 (standing rule, refuse/report principle; NOT Deepak Pai's pick): a descendant D
+-- held through E on a path held at the disposal date (retained_equity_link_held, any method) that is ALSO held without
+-- E, or whose method is declared. Either way D does not step to equity after the sale: the weakest link through E no
+-- longer decides its method, so no exit takes it out (K2.4d), while line 106 values E with E's share of D inside it.
+-- The share held through E would be counted twice. Refused, field retained_equity_other_path:
+--   other path   a consolidation_ancestry path of D in the group with no link on E, whose every link is held at the
+--                disposal date by its own Ownership Period at a method other than 'none' (no Ownership Period at all
+--                counts as held, as above);
+--   declaration  a consolidation_method_declarations row for (G, D) in force the day after the disposal date.
+-- Fixture: .retained_equity_multipath.must_flag (ZZRU 60% direct, 40% through ZZRT); .retained_equity_with_descendants
+-- (one path) passes.
+retained_descendant_candidates as (
+    select distinct deal, descendant
+    from (
+        select deal, descendant, path_id, min(held) as path_held
+        from retained_equity_link_held
+        group by deal, descendant, path_id
+    )
+    where path_held = 1
+),
+
+retained_descendant_links as (
+    select distinct
+        bd.name as deal,
+        bd.disposed_entity as disposed_entity,
+        bd.disposal_date as disposal_date,
+        a.data_area_id as descendant,
+        a.path_id as path_id,
+        a.link_group as link_group,
+        a.link_data_area_id as link_data_area_id,
+        a.link_owner_group as link_owner_group,
+        a.link_owner_data_area_id as link_owner_data_area_id
+    from {{ source('epm_staging', 'business_disposals') }} as bd
+    inner join retained_descendant_candidates as c
+        on c.deal = bd.name
+    inner join {{ source('epm_staging', 'consolidation_ancestry') }} as a
+        on a.consolidation_group = bd.consolidation_group
+        and a.data_area_id = c.descendant
+),
+
+retained_descendant_link_held as (
+    select
+        l.deal as deal,
+        l.descendant as descendant,
+        l.path_id as path_id,
+        toUInt8(l.link_data_area_id = l.disposed_entity) as on_disposed,
+        {# join_use_nulls = 0: a miss reads op.data_area_id '', so only matched periods are counted #}
+        toUInt8(countIf(op.data_area_id != '') = 0
+                or countIf(op.data_area_id != '' and op.effective_date <= l.disposal_date
+                           and op.end_date >= l.disposal_date and op.consolidation_method != 'none') > 0) as held
+    from retained_descendant_links as l
+    left join {{ source('epm_staging', 'ownership_periods') }} as op
+        on op.consolidation_group = l.link_group
+        and op.data_area_id = l.link_data_area_id
+        and op.owner_group = l.link_owner_group
+        and op.owner_data_area_id = l.link_owner_data_area_id
+    group by l.deal, l.descendant, l.path_id, l.disposed_entity, l.disposal_date, l.link_group, l.link_data_area_id,
+             l.link_owner_group, l.link_owner_data_area_id
+),
+
+retained_descendant_other_path as (
+    select distinct deal, descendant
+    from (
+        select deal, descendant, path_id, min(held) as path_held, max(on_disposed) as via_disposed
+        from retained_descendant_link_held
+        group by deal, descendant, path_id
+    )
+    where path_held = 1 and via_disposed = 0
+
+    union all
+
+    select distinct c.deal, c.descendant
+    from retained_descendant_candidates as c
+    inner join {{ source('epm_staging', 'business_disposals') }} as bd
+        on bd.name = c.deal
+    inner join {{ source('epm_staging', 'consolidation_method_declarations') }} as md
+        on md.consolidation_group = bd.consolidation_group
+        and md.data_area_id = c.descendant
+    where md.effective_date <= addDays(bd.disposal_date, 1)
+      and md.end_date > bd.disposal_date
+),
+
+retained_equity_other_paths as (
+    select
+        deal,
+        arrayStringConcat(arraySort(groupUniqArray(descendant)), ', ') as descendants
+    from retained_descendant_other_path
+    group by deal
+),
+
 -- PR #424 re-review finding 2 (chosen under the 5 Nov 2026 standing rule, NOT Deepak Pai's own pick): another
 -- derecognition or a re-acquisition of (G, E) in the SAME period as this disposal. The disposal and exit journals
 -- bound what they reverse by whole periods (disposal_window_starts(): from the period after the previous disposal),
@@ -432,7 +527,8 @@ deals_base as (
         toUInt8(ifNull(dc.has_combination, 0) = 1) as has_combination,
         ifNull(da.ancestors, '') as combination_ancestors,
         ifNull(se.events, '') as same_period_events,
-        ifNull(rd.descendants, '') as retained_equity_descendants
+        ifNull(rd.descendants, '') as retained_equity_descendants,
+        ifNull(ro.descendants, '') as retained_equity_other_path
     from {{ source('epm_staging', 'business_disposals') }} as bd
     left join deal_period as dp
         on dp.deal = bd.name
@@ -448,6 +544,8 @@ deals_base as (
         on se.deal = bd.name
     left join retained_equity_descendants as rd
         on rd.deal = bd.name
+    left join retained_equity_other_paths as ro
+        on ro.deal = bd.name
 ),
 
 chart as (
@@ -486,6 +584,7 @@ deals as (
         d.combination_ancestors as combination_ancestors,
         d.same_period_events as same_period_events,
         d.retained_equity_descendants as retained_equity_descendants,
+        d.retained_equity_other_path as retained_equity_other_path,
         toUInt8(d.holding_pct < 100.0 - 0.000001
                 and d.n_periods > 0
                 and d.disposal_date < d.period_end
@@ -523,7 +622,8 @@ checks as (
          'goodwill_account', 'fair_value_adjustment_account', 'nci_account',
          'share_disposed_pct', 'partial_period_treatment', 'consolidation_method', 'consolidation_method', 'business_combination',
          'held_through', 'same_period_event',
-         'retained_interest_method', 'retained_interest_account', 'retained_equity_descendants'] as field,
+         'retained_interest_method', 'retained_interest_account', 'retained_equity_descendants',
+         'retained_equity_other_path'] as field,
         [if(has_root = 1, 'declared', ''), if(n_periods > 0, 'declared', ''),
          disposal_gain_loss_account, disposal_proceeds_account,
          goodwill_account, fair_value_adjustment_account, nci_account,
@@ -536,7 +636,8 @@ checks as (
          same_period_events,
          if(retained_interest_method = '', '(blank)', retained_interest_method),
          retained_interest_account,
-         retained_equity_descendants] as value,
+         retained_equity_descendants,
+         retained_equity_other_path] as value,
         [toUInt8(1), toUInt8(1),
          has_root, has_root,
          has_root, has_root,
@@ -550,18 +651,19 @@ checks as (
          toUInt8(same_period_events != ''),
          is_retained_method_refused,
          retained_account_needed,
-         toUInt8(retained_equity_descendants != '')] as required,
+         toUInt8(retained_equity_descendants != ''),
+         toUInt8(retained_equity_other_path != '')] as required,
         [0, 0,
          1, 1,
          1, 1, 1,
          0, 0, 0, 0, 0, 0, 0,
-         0, 1, 0] as is_account,
+         0, 1, 0, 0] as is_account,
         -- the partly-owned / partial-disposal refusal (row J12): the value is present, the disposal is still refused
         [0, 0,
          0, 0,
          0, 0, 0,
          1, 1, 1, 1, 1, 1, 1,
-         1, 0, 1] as is_refusal
+         1, 0, 1, 1] as is_refusal
 ),
 
 judged as (
@@ -581,6 +683,7 @@ judged as (
             c.is_refusal = 1 and c.field = 'same_period_event', concat(c.value, ' falls in the same period as this disposal: the disposal and exit journals count in whole periods, so they cannot tell two holdings of one entity apart inside one period, and a later derecognition would miss the NCI of the holding re-acquired there. This disposal is refused whether or not a later disposal is posted: date the re-acquisition, or the other disposal, in a later period (konsolidat#310)'),
             c.is_refusal = 1 and c.field = 'partial_period_treatment', 'disposal of a partly owned subsidiary mid-period under Pro-rate by days is not implemented until konsolidat#347: the NCI attribution ignores pro-rating',
             c.is_refusal = 1 and c.field = 'retained_equity_descendants', concat('a stake kept at the equity method in an entity that holds ', c.value, ' at the equity method is not supported: ', c.value, ' is an associate before and after the sale, so no exit takes out what the group carried for it, while line 106 already values the stake with ', c.value, ' inside it, so it would be counted twice (konsolidat#310 K2.4f). Keep the stake at ''none'' (IFRS 9)'),
+            c.is_refusal = 1 and c.field = 'retained_equity_other_path', concat('a stake kept at the equity method in an entity through which the group also holds ', c.value, ', while ', c.value, ' is held on another path or has a declared method, is not supported: ', c.value, ' does not step to equity after the sale, so no exit takes it out, while line 106 values the stake with the disposed entity''s share of ', c.value, ' inside it, so that share would be counted twice (konsolidat#310 K2.4 review, finding 2). Keep the stake at ''none'' (IFRS 9)'),
             c.is_refusal = 1 and c.field = 'retained_interest_method', concat('retained_interest_method ', c.value, ' does not fit the stake kept: a retained interest above 0 needs the method ''equity'' or ''none'' (IFRS 9), and a disposal that keeps nothing declares no method (konsolidat#310 K2.5)'),
             c.is_refusal = 1, concat('share_disposed_pct plus retained_interest_pct must equal the holding at the disposal date: ', c.value, ' (konsolidat#310 K2.5)'),
             c.value = '', 'missing',
