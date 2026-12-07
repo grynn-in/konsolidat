@@ -5,12 +5,12 @@
 -- Group ZZKG (USD), root 'Pro-rate by days' and 'Follow ownership'. ZZKE (EUR) is held 100% 'full' until its
 -- Business Disposal on 2026-02-15, which keeps 30% at 'equity' from 2026-02-16. ZZKD (EUR) is held 100% 'full' by
 -- ZZKE; its own link ends on 2026-02-20 with no successor, so the budget exits ZZKD in P2 (F = P3).
--- The budget takes no step to equity before konsol#660 B1 (include_retained_steps=false), so ZZKE's disposal date is
--- not a cut for it: the cut is ZZKD's own end, 20 Feb. Days after the cut: dateDiff('day', 20 Feb, 28 Feb) = 8 of 28,
--- keep = 20/28. ZZKD's budget P&L in P2 (EUR): ZZ4000 -100, ZZ5000 +50; average 1.15.
+-- konsol#660 B1 T2: the budget takes the step to equity as an exit (include_retained_steps=true), so ZZKE's disposal date
+-- is the cut for ZZKD: 15 Feb, not its own 20 Feb end. Days after the cut: dateDiff('day', 15 Feb, 28 Feb) = 13 of 28,
+-- keep = 15/28. ZZKD's budget P&L in P2 (EUR): ZZ4000 -100, ZZ5000 +50; average 1.15.
 -- Hand figure (USD), pinned in tests/assert_budget_exit_pnl_matches_treatment.sql under var fixture_tests:
---   ZZKD ZZ4000 in P2, all layers of gold_fully_consolidated_budget = -115 x 20/28 = -82.142857.
--- Red on fbc0c26: the model and the test macro both read ZZKE's 15 Feb end as the cut (keep 15/28, -61.607143).
+--   ZZKD ZZ4000 in P2, all layers of gold_fully_consolidated_budget = -115 x 15/28 = -61.607143.
+-- Red before T2: the model and the test macro read ZZKD's own 20 Feb end as the cut (keep 20/28, -82.142857).
 CREATE TABLE IF NOT EXISTS epm_staging.business_disposals (name String, consolidation_group String, disposed_entity String, disposal_date Date, share_disposed_pct Float64, retained_interest_pct Float64, proceeds_currency String, total_proceeds Float64, ownership_period String, retained_interest_fair_value Float64 DEFAULT 0, retained_interest_currency String DEFAULT '', retained_interest_method String DEFAULT '', retained_ownership_period String DEFAULT '') ENGINE = MergeTree ORDER BY name;
 INSERT INTO epm_silver.silver_main_accounts
   (main_account_id, account_name, account_type, account_type_name, is_pnl, is_balance_sheet, is_equity, fx_method, is_posting, is_retained_earnings, uses_historical_rate)

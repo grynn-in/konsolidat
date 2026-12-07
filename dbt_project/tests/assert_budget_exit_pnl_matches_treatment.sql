@@ -75,8 +75,10 @@ exits as (
     from {{ ref('gold_budget_ownership_exits') }} as x
     inner join policy as p
         on p.consolidation_group = x.consolidation_group
-    {# include_retained_steps=false, as gold_budget_ownership_exits (K2.4 re-review, finding 1) #}
-    left join {{ exit_cuts_from_sources(ref('gold_budget_ownership_exits'), include_retained_steps=false) }} as c
+    {# include_retained_steps=true and include_disposals=true, as gold_budget_ownership_exits (konsol#660 B1, tasks T1
+       and T2: E's own disposal cuts its budget exit, and so does an ancestor's retained-equity disposal) #}
+    left join {{ exit_cuts_from_sources(ref('gold_budget_ownership_exits'), include_retained_steps=true,
+                                        include_disposals=true) }} as c
         on c.g = x.consolidation_group and c.e = x.data_area_id
         and c.out_year = toUInt16(x.out_fiscal_year) and c.out_period = toUInt16(x.out_fiscal_period)
     where p.budget_exit_treatment = 'Follow ownership'
@@ -161,10 +163,11 @@ having abs(actual_total - expected_total) > 0.01
 
 union all
 
-{# konsolidat#310 K2.4 re-review, finding 1 (compiled only under var fixture_tests): the budget takes no step to equity
-   before konsol#660 B1, so an ancestor's Business Disposal that kept an 'equity' stake is not a cut for it. Fixture
-   .retained_equity_ancestor: ZZKE sold on 2026-02-15 keeping 30% at 'equity', its descendant ZZKD's own link ends on
-   2026-02-20; ZZKD's ZZ4000 in P2 keeps 20 of 28 days: -100 EUR x 1.15 x 20/28 = -82.142857. A literal, so a model and
+{# konsolidat#310 K2.4 re-review, finding 1; konsol#660 B1, task T2 (compiled only under var fixture_tests): the budget
+   takes a descendant's step to equity under an ancestor's retained 'equity' stake as an exit (include_retained_steps=true),
+   so the ancestor's Business Disposal date is the cut. Fixture .retained_equity_ancestor: ZZKE sold on 2026-02-15
+   keeping 30% at 'equity', its descendant ZZKD's own link ends on 2026-02-20; ZZKD's ZZ4000 in P2 keeps 15 of 28 days
+   (the 15 Feb cut, not its own 20 Feb end): -100 EUR x 1.15 x 15/28 = -61.607143. A literal, so a model and
    exit_cuts_from_sources() that agree on the wrong cut still flag. #}
 select 'exit-period P&L differs from the hand figure' as check_name,
     consolidation_group, data_area_id as exited_entity, exit_year, exit_period, '' as scenario_id, '' as cycle,
@@ -174,7 +177,7 @@ select 'exit-period P&L differs from the hand figure' as check_name,
 from (
     select * from (
         select 'ZZKG' as consolidation_group, 'ZZKD' as data_area_id, toUInt16(2026) as exit_year,
-            toUInt16(2) as exit_period, 'ZZ4000' as main_account, toFloat64(-100.0 * 1.15 * 20 / 28) as hand_amount,
+            toUInt16(2) as exit_period, 'ZZ4000' as main_account, toFloat64(-100.0 * 1.15 * 15 / 28) as hand_amount,
             toFloat64(0) as fcb_amount
     )
     where 'ZZKE' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
@@ -189,5 +192,65 @@ from (
       and 'ZZKE' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
 )
 group by consolidation_group, data_area_id, exit_year, exit_period, main_account
+having abs(actual_total - expected_total) > 0.01
+
+union all
+
+{# konsol#660 B1, task T1 (compiled only under var fixture_tests): a Business Disposal of E that keeps a stake is a budget
+   exit of E, cut on its disposal date (E's own end is the cause, though the stake's successor continues the link).
+   Fixtures .retained_equity_own (ZZYA, stake kept at 'equity') and .retained_none_own (ZZYN, at 'none'): E held 100%
+   'full' in ZZYG, sold on 2026-03-15 keeping 30%; root 'Pro-rate by days'. E's ZZ4000 in P3 keeps 15 of 31 days:
+   -100 x 15/31 = -48.387097. And gold_budget_ownership_exits holds exactly one row for E: P3, cut 2026-03-15,
+   exit_kind 'disposal' (main_account carries the row's key; 1 per row on each side). Each hand row is keyed on E's
+   disposal. Literals, so a model and exit_cuts_from_sources() that agree on the wrong cut still flag. #}
+select 'exit-period P&L differs from the hand figure' as check_name,
+    consolidation_group, data_area_id as exited_entity, exit_year, exit_period, '' as scenario_id, '' as cycle,
+    '' as layer, 'Pro-rate by days' as treatment, main_account,
+    {{ dim_empty_strings(dims=get_budget_dimensions(), trailing=true) }}
+    sum(hand_amount) as expected_total, sum(fcb_amount) as actual_total
+from (
+    select * from (
+        select 'ZZYG' as consolidation_group, arrayJoin(['ZZYA', 'ZZYN']) as data_area_id, toUInt16(2026) as exit_year,
+            toUInt16(3) as exit_period, 'ZZ4000' as main_account, toFloat64(-100.0 * 15 / 31) as hand_amount,
+            toFloat64(0) as fcb_amount
+    )
+    where data_area_id in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    select consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period), main_account,
+        toFloat64(0), toFloat64(amount)
+    from {{ ref('gold_fully_consolidated_budget') }}
+    where consolidation_group = 'ZZYG' and data_area_id in ('ZZYA', 'ZZYN') and main_account = 'ZZ4000'
+      and toUInt16(fiscal_year) = 2026 and toUInt16(fiscal_period) = 3
+      and data_area_id in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+)
+group by consolidation_group, data_area_id, exit_year, exit_period, main_account
+having abs(actual_total - expected_total) > 0.01
+
+union all
+
+select 'budget exit event differs from the hand row' as check_name,
+    'ZZYG' as consolidation_group, data_area_id as exited_entity, toUInt16(0) as exit_year, toUInt16(0) as exit_period,
+    '' as scenario_id, '' as cycle, '' as layer, 'Pro-rate by days' as treatment, event_key as main_account,
+    {{ dim_empty_strings(dims=get_budget_dimensions(), trailing=true) }}
+    sum(hand_rows) as expected_total, sum(model_rows) as actual_total
+from (
+    select * from (
+        select arrayJoin(['ZZYA', 'ZZYN']) as data_area_id, 'P2026/3 cut 2026-03-15 disposal' as event_key,
+            toFloat64(1) as hand_rows, toFloat64(0) as model_rows
+    )
+    where data_area_id in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    select data_area_id,
+        concat('P', toString(fiscal_year), '/', toString(fiscal_period), ' cut ',
+            if(cut_date is null, 'none', toString(assumeNotNull(cut_date))), ' ', exit_kind),
+        toFloat64(0), toFloat64(1)
+    from {{ ref('gold_budget_ownership_exits') }}
+    where consolidation_group = 'ZZYG' and data_area_id in ('ZZYA', 'ZZYN')
+)
+group by data_area_id, event_key
 having abs(actual_total - expected_total) > 0.01
 {%- endif %}

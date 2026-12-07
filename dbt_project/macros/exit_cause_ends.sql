@@ -11,12 +11,16 @@
    either. One exception (konsolidat#310 K2.4 review, finding 1): the end of a node above e on the date of that node's
    Business Disposal that kept a stake at 'equity' is kept although the stake's successor continues it, because e steps
    to equity there and that step is its exit (K2.4d), as long as every link below that node on the path is held on the
-   disposal date (re-review, finding 2: an end on a path e has left cuts nothing). Actuals only: include_retained_steps=false (the budget, which takes
-   no step to equity before konsol#660 B1; K2.4 re-review, finding 1) leaves that exception out. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
+   disposal date (re-review, finding 2: an end on a path e has left cuts nothing). The actuals and, since konsol#660 B1 T2, the budget both pass
+   include_retained_steps=true; false leaves that exception out. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
    and the latest of those across paths (e leaves when its last path breaks): exit_cuts_from_sources() below.
 
+   konsol#660 B1, task T1: include_disposals=true (the budget, which has no disposal journal) also keeps the end of e's
+   own node on the date of a Business Disposal of e in that node's group, a stake kept or not: the stake's successor
+   continues the link but does not keep e consolidated, so that end cuts e's exit.
+
    A macro returning a subquery, as declared_periods() is: used as `from {{ exit_cause_ends_from_sources() }} as ce`. #}
-{% macro exit_cause_ends_from_sources(include_retained_steps=true) %}
+{% macro exit_cause_ends_from_sources(include_retained_steps=true, include_disposals=false) %}
     (
         with chain_rows as (
             select distinct
@@ -93,6 +97,14 @@
                    select g, e, path_id, node_group, node_entity, on_date from retained_dead_paths
                ))
 {%- endif %}
+{%- if include_disposals %}
+           {# konsol#660 B1, task T1: e's own node ended on the date of e's own Business Disposal in that group #}
+           or (node_entity = e
+               and (node_group, node_entity, row_to) in (
+                   select consolidation_group, disposed_entity, disposal_date
+                   from {{ source('epm_staging', 'business_disposals') }}
+               ))
+{%- endif %}
     )
 {% endmacro %}
 
@@ -115,9 +127,10 @@
    One row per exit whose cut falls inside a declared Regular period, before its last day (an end on the last day
    removes no days): g, e, out_year, out_period (F, the exit's key), cut_year, cut_period, span_start, span_end (the
    period that holds the cut, epm_staging.fiscal_periods), cut_on, has_cut = 1.
-   include_retained_steps is passed to exit_cause_ends_from_sources(): false for the budget's exits.
+   include_retained_steps and include_disposals are passed to exit_cause_ends_from_sources(): the budget's exits pass
+   include_retained_steps=true and include_disposals=true (konsol#660 B1, T2).
    Used as `left join {{ exit_cuts_from_sources(ref('gold_ownership_exits')) }} as c`. #}
-{% macro exit_cuts_from_sources(exits, include_retained_steps=true) %}
+{% macro exit_cuts_from_sources(exits, include_retained_steps=true, include_disposals=false) %}
     (
         with ec_regular as (
             select toUInt16(fiscal_year) as ry, toUInt16(fiscal_period) as rp,
@@ -145,7 +158,7 @@
             select w.g as g, w.e as e, w.out_year as out_year, w.out_period as out_period, ce.path_id as path_id,
                 min(ce.ended_on) as path_cut_on
             from ec_windows as w
-            inner join {{ exit_cause_ends_from_sources(include_retained_steps) }} as ce
+            inner join {{ exit_cause_ends_from_sources(include_retained_steps, include_disposals) }} as ce
                 on ce.g = w.g and ce.e = w.e
             where ce.ended_on > w.opens_after and ce.ended_on <= w.closes_on
             group by w.g, w.e, w.out_year, w.out_period, ce.path_id
