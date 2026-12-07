@@ -3,7 +3,8 @@
 -- it does not prove WHICH lines the 'ownership_exit' layer of gold_fully_consolidated_budget posts. This test pins
 -- each line to a hand value, by (group, entity, year, period, account, scenario, cycle, layer, amount).
 -- Severity ERROR: a wrong exit line is a wrong consolidated budget.
--- Fixture: test_fixtures/assert_budget_exit_layer_hand_table.sql (must pass), .must_flag.sql (flags 2).
+-- Fixture: test_fixtures/assert_budget_exit_layer_hand_table.sql (must pass), .must_flag.sql (flags 2),
+-- .retained_equity.sql and .retained_equity_later_exit.sql (must pass).
 --   ZZXE, a bare exit in FY2026 P3: ZZ1000 -1,750 | ZZ2000 +125 | UNBALANCED -120 | CTA +124.60 | ZZ3500 +523.50 |
 --     ZZ4960 +1,096.90 (hand values: header of assert_budget_exit_derecognises_carried).
 --   ZZXD, a disposal exit in FY2026 P2 (full Business Disposal dated 2026-02-28): ZZ1000 -360 | CTA +25 |
