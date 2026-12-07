@@ -18,6 +18,14 @@
     held-at-end then not-ended-before-the-start reading, and the previous declared period. An event
     the macro has and the oracle has not, or the other way, is a row. Oracle limit: it reads one link
     per entity, so a chain with an owner above is outside it.
+
+    konsolidat#310 K2.4d: a hand table for the chain the oracle cannot read, compiled only in the fixture gate
+    (var fixture_tests, konsolidat#432). Fixture E (test_fixtures/assert_ownership_exit_events.retained_equity_with_descendants.sql):
+    ZZRG holds ZZRA 100% full, ZZRA holds ZZRB 100% full; ZZRA is sold on 2026-02-28 (FY2026 P2) keeping 30% at
+    'equity', so in P3 ZZRB steps to 'equity' through its owner and stays live. That step is an exit of ZZRB in P2
+    (F = P3, previous P2); ZZRA, derecognised by its own disposal, has none. Keyed on ZZRA's disposal at fair value 420.
+    Two more rows: 'hand event the macro does not have' and 'macro event the hand table does not have', for (ZZRG,
+    ZZRA) and (ZZRG, ZZRB) only.
 #}
 
 with cal as (
@@ -166,6 +174,25 @@ macro as (
       previous_fiscal_year as pfy, previous_fiscal_period as pfp, end_date as ended
     from {{ ownership_exits() }}
 )
+{%- if var('fixture_tests', false) %},
+
+hand as (
+    select 'ZZRG' as g, 'ZZRB' as ent, toUInt16(2026) as fy, toUInt16(2) as fp, toUInt16(2026) as ofy,
+        toUInt16(3) as ofp, toUInt16(2026) as pfy, toUInt16(2) as pfp
+    where ('ZZRA', toFloat64(420)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+),
+
+hand_scope as (
+    select 'ZZRG' as g, arrayJoin(['ZZRA', 'ZZRB']) as ent
+    where ('ZZRA', toFloat64(420)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+)
+{%- endif %}
 
 select 'macro event the oracle does not have' as problem, concat(g, ' ', ent, ' FY', toString(fy), ' P', toString(fp)) as event
 from macro
@@ -176,3 +203,16 @@ union all
 select 'oracle event the macro does not have', concat(g, ' ', ent, ' FY', toString(fy), ' P', toString(fp))
 from oracle
 where (g, ent, fy, fp, ofy, ofp, pfy, pfp) not in (select g, ent, fy, fp, ofy, ofp, pfy, pfp from macro)
+{%- if var('fixture_tests', false) %}
+
+union all
+select 'hand event the macro does not have', concat(g, ' ', ent, ' FY', toString(fy), ' P', toString(fp))
+from hand
+where (g, ent, fy, fp, ofy, ofp, pfy, pfp) not in (select g, ent, fy, fp, ofy, ofp, pfy, pfp from macro)
+
+union all
+select 'macro event the hand table does not have', concat(g, ' ', ent, ' FY', toString(fy), ' P', toString(fp))
+from macro
+where (g, ent) in (select g, ent from hand_scope)
+  and (g, ent, fy, fp, ofy, ofp, pfy, pfp) not in (select g, ent, fy, fp, ofy, ofp, pfy, pfp from hand)
+{%- endif %}

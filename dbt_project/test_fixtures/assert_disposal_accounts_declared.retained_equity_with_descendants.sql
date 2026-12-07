@@ -1,11 +1,11 @@
 -- gate: build gold_entity_ownership gold_ownership_exits assert_disposal_accounts_declared
--- gate: expect assert_disposal_accounts_declared flag 1 field=retained_equity_descendants
--- konsolidat#310 K2.3 review finding 1 (standing rule, refuse/report principle; not Deepak Pai's pick): a disposal
--- that keeps a stake at the equity method, of an entity that holds other entities, is refused until K2.4. In the
--- period after the sale the weakest-link method makes ZZRU 'equity' too, so ZZRU stays live and gets no exit journal,
--- while line 106 already values ZZRT's stake with ZZRU inside it: ZZRU would be counted twice.
--- retained_interest_method 'equity'. One row: field retained_equity_descendants, naming ZZRU.
--- On the base (afb91cb) nothing flagged: the disposal passed every check.
+-- gate: expect assert_disposal_accounts_declared pass
+-- konsolidat#310 K2.4f: a disposal that keeps a stake at the equity method, of an entity that holds other entities
+-- line by line, is accepted. In the period after the sale the weakest-link method makes ZZRU 'equity' too; since K2.4d
+-- that step is an exit of ZZRU in the disposal period (macros/ownership_exits.sql), so the exit journal takes ZZRU's
+-- balances out and line 106's fair value is the only carrying amount of the stake.
+-- Before K2.4f (K2.3 review finding 1, standing rule) it was refused: field retained_equity_descendants, naming ZZRU.
+-- The refusal stays for a descendant held at 'equity' already before the sale: .retained_equity_descendant_equity.must_flag.
 -- Base: assert_exit_accounts_declared.ancestor_sold.sql. ZZRG holds 80% of the sub-group ZZRT (Business Combination
 -- 2026-01-01); ZZRT holds 100% of ZZRU. One change: the Business Disposal BD-ZZRG-ZZRT-2026-03-31 sells 50% for 560 USD
 -- and keeps 30% (fair value 340 USD) on the root's retained_interest_account ZZ3600; ZZRT's Ownership Period ends on
