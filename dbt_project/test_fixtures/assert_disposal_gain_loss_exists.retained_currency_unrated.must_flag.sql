@@ -1,5 +1,5 @@
 -- gate: build gold_ownership_exits gold_entity_ownership gold_consolidated_trial_balance gold_acquisition_adjustments gold_business_combination_journal gold_fx_revaluation gold_goodwill_amortisation_journal gold_nci_attribution_journal gold_business_disposal_journal assert_disposal_gain_loss_exists
--- gate: expect assert_disposal_gain_loss_exists flag 1
+-- gate: expect assert_disposal_gain_loss_exists flag 1 cause=no_gain_loss_line
 -- konsolidat#310 K2.3 review finding 2: a disposal that keeps a stake in a currency with no governed Closing rate
 -- must post nothing (gold_business_disposal_journal, the retained-currency clause of `disposals`), never a journal
 -- without line 106. Base: assert_disposal_hand_table.retained_equity.sql (ZZRA, 100% held, 70% sold for 840 USD,
