@@ -40,6 +40,12 @@
 --     after it): as .retained_equity plus line 105 ZZ4000 +25 (half of P2's revenue of -50), and 199 ZZ4950 -275.
 --   Sign convention as fixture B: Dr positive, a gain is a negative line 199. On the base every line of the three
 --   flagged: the journal posted nothing for a disposal that keeps a stake.
+-- konsolidat#310 K2.3 review round 2, finding 5: the period after the sale, for .retained_equity only (ZZRA kept at
+--   'equity'). In FY2026 P3 gold_fully_consolidated_tb carries ZZRA on the equity-method layer alone, EQ_INVEST +30 |
+--   EQ_INCOME -30 (30% of P3's profit of 80 EUR x 1.25 = 100 USD), and no layer-1 ('entity') row: had ZZRA been
+--   consolidated line by line in P3, its 'entity' rows (ZZ1100 +100 | ZZ4000 -100) would be extra rows here. Judged
+--   per (layer, account) summed over every slice, rows that net to 0 left out; column layer names the layer
+--   ('disposal journal' for every journal line above).
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
 -- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only the groups and entities in the expected table are judged, and each
@@ -199,25 +205,63 @@ actual as (
       and data_area_id in (select data_area_id from expected)
 ),
 
+{# review round 2, finding 5: .retained_equity's period after the sale, by layer, on gold_fully_consolidated_tb #}
+expected_after as (
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRA' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(3) as fiscal_period, 'equity_method' as layer, 'EQ_INVEST' as main_account,
+               toFloat64(30) as amount
+        union all select 'ZZRG', 'ZZRA', 2026, 3, 'equity_method', 'EQ_INCOME', -30
+    )
+    where 'ZZRA' in (
+        select disposed_entity from {{ source('epm_staging', 'business_disposals') }}
+        where retained_interest_method = 'equity'
+    )
+),
+
+actual_after as (
+    select consolidation_group, data_area_id, toUInt16(fiscal_year) as fiscal_year,
+           toUInt16(fiscal_period) as fiscal_period, toString(adjustment_type) as layer,
+           toString(main_account) as main_account, sum(toFloat64(amount)) as layer_amount
+    from {{ ref('gold_fully_consolidated_tb') }}
+    where (consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period)) in (
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period from expected_after
+    )
+    group by consolidation_group, data_area_id, fiscal_year, fiscal_period, adjustment_type, main_account
+    having abs(layer_amount) > {{ materiality_floor() }}
+),
+
 tagged as (
-    select consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account, amount,
-           toInt8(1) as tag
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, 'disposal journal' as layer, line_no,
+           main_account, amount, toInt8(1) as tag
     from expected
 
     union all
 
-    select consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account, amount,
-           toInt8(-1) as tag
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, 'disposal journal' as layer, line_no,
+           main_account, amount, toInt8(-1) as tag
     from actual
+
+    union all
+
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, layer, toUInt16(0) as line_no,
+           main_account, amount, toInt8(1) as tag
+    from expected_after
+
+    union all
+
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, layer, toUInt16(0) as line_no,
+           main_account, layer_amount as amount, toInt8(-1) as tag
+    from actual_after
 )
 
 select
-    consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account,
+    consolidation_group, data_area_id, fiscal_year, fiscal_period, layer, line_no, main_account,
     sumIf(amount, tag = 1) as expected_amount,
     sumIf(amount, tag = -1) as actual_amount,
     sum(tag) as net_rows
 from tagged
-group by consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account
+group by consolidation_group, data_area_id, fiscal_year, fiscal_period, layer, line_no, main_account
 having sum(tag) != 0
     or abs(sumIf(amount, tag = 1) - sumIf(amount, tag = -1)) > {{ materiality_floor() }}
-order by consolidation_group, data_area_id, fiscal_year, fiscal_period, line_no, main_account
+order by consolidation_group, data_area_id, fiscal_year, fiscal_period, layer, line_no, main_account

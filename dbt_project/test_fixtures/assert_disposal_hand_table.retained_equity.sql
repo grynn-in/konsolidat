@@ -26,6 +26,9 @@
 -- the sale: ZZRA posts no layer-1 row in P3, the exit tests and assert_end_to_end_bs_balances pass, and the equity
 -- method books the 30% share, EQ_INVEST +30 | EQ_INCOME -30. The stake is then carried on two accounts, 360 on ZZ3600
 -- and 30 on EQ_INVEST; bringing them together is K2.4's work, not a defect here.
+-- K2.3 review round 2, finding 5: assert_disposal_hand_table pins P3 on gold_fully_consolidated_tb: ZZRA carries the
+-- equity_method layer alone (EQ_INVEST +30 | EQ_INCOME -30) and no 'entity' row. With the successor period at 'full'
+-- instead of 'equity' (ZZRA consolidated line by line in P3) it flagged the 'entity' rows and the missing EQ rows.
 -- K2.3 review finding 3: assert_exit_out_of_scope_named passes (it warned 'step to equity' for ZZRA before the fix).
 -- On the base (retained-310-k2c) the journal posted nothing for a disposal that keeps a stake: every expected line
 -- flagged, and assert_disposal_gain_loss_exists named the disposal.
