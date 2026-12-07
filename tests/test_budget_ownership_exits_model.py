@@ -58,12 +58,12 @@ class BudgetOwnershipExitsModel(unittest.TestCase):
         self.assertRegex(sql, r"ownership_exits\(\s*include_disposals\s*=\s*true\s*,\s*include_retained_steps\s*=\s*false\s*\)")
         self.assertNotIn("ref('gold_ownership_exits')", sql)
 
-    def test_budget_takes_no_retained_step(self):
+    def test_budget_takes_the_retained_step(self):
         """konsolidat#310 K2.4d: a descendant's step to equity under an ancestor's retained 'equity' stake is an
-        actuals exit only; the budget leaves it out until konsol#660 B1."""
+        exit in the actuals and, since konsol#660 B1 T2, in the budget."""
         macro = strip_comments(read(MACRO))
         self.assertIn("{%- if include_retained_steps %}", macro)
-        self.assertRegex(strip_comments(read(BUDGET)), r"include_retained_steps\s*=\s*false")
+        self.assertRegex(strip_comments(read(BUDGET)), r"include_retained_steps\s*=\s*true")
 
     def test_columns_are_actuals_plus_exit_kind(self):
         actual = output_columns(read(ACTUALS))
