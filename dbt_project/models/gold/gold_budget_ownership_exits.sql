@@ -21,9 +21,9 @@
    disposal date: one kept at 'equity' (E is still live, as an associate) is an event, and one kept at 'none' now
    carries its cut (macros/ownership_exits.sql, "The budget's own disposal").
 
-   konsolidat#310 K2.4d: include_retained_steps=false. The actuals take a descendant's step to equity under an
-   ancestor's retained 'equity' stake as an exit; the budget does not until konsol#660 B1 decides how its exit layer
-   treats a stake kept, so the budget's events are unchanged.
+   konsol#660 B1, task T2: include_retained_steps=true. A descendant of the sold entity steps to equity under an
+   ancestor's retained 'equity' stake, as the actuals take it since konsolidat#310 K2.4d: a bare exit, cut on the
+   ancestor's disposal date.
 
    One row per exit event: the columns of gold_ownership_exits, plus exit_kind. #}
 
@@ -42,4 +42,4 @@ select
     x.cut_date as cut_date,
     x.own_link_ended as own_link_ended,
     x.exit_kind as exit_kind
-from {{ ownership_exits(include_disposals=true, include_retained_steps=false) }} as x
+from {{ ownership_exits(include_disposals=true, include_retained_steps=true) }} as x

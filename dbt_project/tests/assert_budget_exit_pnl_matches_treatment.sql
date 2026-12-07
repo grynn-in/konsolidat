@@ -75,9 +75,9 @@ exits as (
     from {{ ref('gold_budget_ownership_exits') }} as x
     inner join policy as p
         on p.consolidation_group = x.consolidation_group
-    {# include_retained_steps=false and include_disposals=true, as gold_budget_ownership_exits (K2.4 re-review,
-       finding 1; konsol#660 B1, task T1: E's own disposal cuts its budget exit) #}
-    left join {{ exit_cuts_from_sources(ref('gold_budget_ownership_exits'), include_retained_steps=false,
+    {# include_retained_steps=true and include_disposals=true, as gold_budget_ownership_exits (konsol#660 B1, tasks T1
+       and T2: E's own disposal cuts its budget exit, and so does an ancestor's retained-equity disposal) #}
+    left join {{ exit_cuts_from_sources(ref('gold_budget_ownership_exits'), include_retained_steps=true,
                                         include_disposals=true) }} as c
         on c.g = x.consolidation_group and c.e = x.data_area_id
         and c.out_year = toUInt16(x.out_fiscal_year) and c.out_period = toUInt16(x.out_fiscal_period)

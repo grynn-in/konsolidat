@@ -150,9 +150,9 @@ models:
       gold_ownership_exits plus exit_kind: 'disposal' where a Business Disposal of the entity ended the link
       (gold_ownership_exits leaves those out; the budget has no disposal journal), 'bare' otherwise. A disposal
       that keeps a stake, at 'equity' or 'none', is such an exit, cut on the disposal date (konsol#660 B1, T1).
-      From ownership_exits(include_disposals=true, include_retained_steps=false): the actuals also take, as
-      an exit, a descendant's step to 'equity' under an ancestor's retained 'equity' stake (konsolidat#310
-      K2.4d); the budget does not, until konsol#660 B1 decides how its exit layer treats a stake kept.
+      From ownership_exits(include_disposals=true, include_retained_steps=true): like the actuals (konsolidat#310
+      K2.4d), a descendant's step to 'equity' under an ancestor's retained 'equity' stake is a bare exit, cut on the
+      ancestor's disposal date (konsol#660 B1, T2).
     columns:
       - name: consolidation_group
       - name: data_area_id

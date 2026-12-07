@@ -11,8 +11,8 @@
    either. One exception (konsolidat#310 K2.4 review, finding 1): the end of a node above e on the date of that node's
    Business Disposal that kept a stake at 'equity' is kept although the stake's successor continues it, because e steps
    to equity there and that step is its exit (K2.4d), as long as every link below that node on the path is held on the
-   disposal date (re-review, finding 2: an end on a path e has left cuts nothing). Actuals only: include_retained_steps=false (the budget, which takes
-   no step to equity before konsol#660 B1; K2.4 re-review, finding 1) leaves that exception out. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
+   disposal date (re-review, finding 2: an end on a path e has left cuts nothing). The actuals and, since konsol#660 B1 T2, the budget both pass
+   include_retained_steps=true; false leaves that exception out. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
    and the latest of those across paths (e leaves when its last path breaks): exit_cuts_from_sources() below.
 
    konsol#660 B1, task T1: include_disposals=true (the budget, which has no disposal journal) also keeps the end of e's
@@ -128,7 +128,7 @@
    removes no days): g, e, out_year, out_period (F, the exit's key), cut_year, cut_period, span_start, span_end (the
    period that holds the cut, epm_staging.fiscal_periods), cut_on, has_cut = 1.
    include_retained_steps and include_disposals are passed to exit_cause_ends_from_sources(): the budget's exits pass
-   include_retained_steps=false and include_disposals=true.
+   include_retained_steps=true and include_disposals=true (konsol#660 B1, T2).
    Used as `left join {{ exit_cuts_from_sources(ref('gold_ownership_exits')) }} as c`. #}
 {% macro exit_cuts_from_sources(exits, include_retained_steps=true, include_disposals=false) %}
     (
