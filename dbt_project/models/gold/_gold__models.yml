@@ -149,7 +149,9 @@ models:
       scenarios build never reads the actuals table gold_ownership_exits (#358 F1). The columns of
       gold_ownership_exits plus exit_kind: 'disposal' where a full Business Disposal ended the link
       (gold_ownership_exits leaves those out; the budget has no disposal journal), 'bare' otherwise.
-      From ownership_exits(include_disposals=true).
+      From ownership_exits(include_disposals=true, include_retained_steps=false): the actuals also take, as
+      an exit, a descendant's step to 'equity' under an ancestor's retained 'equity' stake (konsolidat#310
+      K2.4d); the budget does not, until konsol#660 B1 decides how its exit layer treats a stake kept.
     columns:
       - name: consolidation_group
       - name: data_area_id
@@ -1177,6 +1179,11 @@ models:
       currency into the group's reporting currency at the period's governed
       Average rate (1.0 when they are the same; a Closing period reads its
       year's last Regular period's rate); a missing rate stops the build.
+      It runs from the first period after the acquisition, or after a Business Disposal that kept a
+      stake at 'equity', until the link ends (konsolidat#310 K2.4). It has no opening balance: the
+      carrying amount at the step is on the root's retained_interest_account (disposal journal line
+      106), not on EQ_INVEST. It books no dividends. A later exit reverses both, EQ_INVEST and that
+      stake (gold_ownership_exit_journal line 105); EQ_INCOME stays.
     columns:
       - name: consolidation_group
         tests:
@@ -1416,9 +1423,16 @@ models:
       period', 'Stub trial balance' and an exit on the period's last day post no line 106. Only line 106 carries
       dimensions (assert_sliceless_layers_carry_no_dimension, by account_role).
       assert_exit_journal_pnl_matches_treatment pins the amounts.
+      konsolidat#310 K2.4: an exit event also covers a descendant of a disposed entity that steps from
+      'full' or 'proportional' to 'equity' because the disposal kept an 'equity' stake; its
+      line-consolidated balances leave here, and the equity method carries it from the next period. Line
+      105 of an equity exit reverses the to-date EQ_INVEST and, when a disposal that kept an 'equity'
+      stake bounds the window, that disposal's line 106 (gold_business_disposal_journal) on the root's
+      retained_interest_account. A stake kept at 'none' is a financial asset: no exit is raised and the
+      stake stays.
     columns:
       - name: line_no
-        description: "0 derecognised, 101 goodwill, 102 fva, 103 cta, 104 nci, 105 equity_investment, 106 post_exit_pnl (Pro-rate by days, #652), 199 gain_loss"
+        description: "0 derecognised, 101 goodwill, 102 fva, 103 cta, 104 nci, 105 equity_investment (EQ_INVEST, and the retained stake on its own account), 106 post_exit_pnl (Pro-rate by days, #652), 199 gain_loss"
       - name: account_role
         description: "derecognised, goodwill, fva, cta, nci, equity_investment, post_exit_pnl, gain_loss"
 

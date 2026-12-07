@@ -9,11 +9,32 @@
    - equity_income = net_income × ownership%, translated into the group's
      reporting currency at the period's governed Average rate
    - investment = opening_investment + equity_income - dividends
+     (the formula is the PRD's. The model posts only the equity_income movement:
+     see "What it posts and what it does not" below.)
    - Generates a two-line journal per associate per period using the reserved
      pseudo-accounts EQ_INCOME (the share of profit) and EQ_INVEST (the
      investment movement), balanced by construction: EQ_INVEST is the
      negation of EQ_INCOME. (A declared-account version of the two
      pseudo-accounts is a separate decision.)
+
+   What it posts and what it does not (konsolidat#310 K2.4).
+   (a) It posts EQ_INCOME and EQ_INVEST for each period in which
+       gold_entity_ownership reads the entity at consolidation_method 'equity'
+       with a complete chain. That is the first period after the acquisition,
+       or after a Business Disposal that kept a stake at 'equity'
+       (retained_interest_method), and it runs until the link ends.
+   (b) It has no opening balance. EQ_INVEST holds only the share of results
+       posted here. The carrying amount at the step is not on EQ_INVEST: it is
+       the stake kept, booked on the root's retained_interest_account by line
+       106 of gold_business_disposal_journal. The opening_investment term in
+       the formula above is not built.
+   (c) It books no dividends. A dividend the associate pays does not reduce
+       EQ_INVEST.
+   (d) A later exit reverses both. gold_ownership_exit_journal line 105
+       reverses the to-date EQ_INVEST and, when a disposal that kept an
+       'equity' stake bounds the window, that disposal's line 106 on the root's
+       retained_interest_account. EQ_INCOME stays (the share of past results
+       is in group reserves).
 
    Signs. net_income is sum(period_net_amount) over P&L accounts, debit minus
    credit, so a PROFIT is negative. The share of a profit is therefore a

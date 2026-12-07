@@ -46,6 +46,37 @@
 --   consolidated line by line in P3, its 'entity' rows (ZZ1100 +100 | ZZ4000 -100) would be extra rows here. Judged
 --   per (layer, account) summed over every slice, rows that net to 0 left out; column layer names the layer
 --   ('disposal journal' for every journal line above).
+-- konsolidat#310 K2.4b: the later bare exit of a retained associate reverses the stake the disposal booked on line
+--   106 (line 105 of the exit journal, on that account), when the disposal kept it at 'equity'. Fixtures (fixture A
+--   with the successor ending 30 Apr, FY2026 P4; root exit_gain_loss_account ZZ4960), each with fixture A's P2 disposal
+--   journal, and judged also on gold_fully_consolidated_tb by layer in P3 and P4 and on gold_ownership_exit_journal by
+--   line (layer 'exit journal'):
+--   .retained_equity_later_exit (ZZRV, D): P3 equity_method EQ_INVEST +30 | EQ_INCOME -30; P4 exit line 105
+--     EQ_INVEST -30 and ZZ3600 -360, line 199 ZZ4960 +390 (in the FCTB as the ownership_exit layer).
+--   .retained_equity_later_exit_p4_profit (ZZRW, D2): D plus a P4 profit of 50 USD, so P4 equity_method EQ_INVEST +15 |
+--     EQ_INCOME -15, and the exit line 105 EQ_INVEST -45 and ZZ3600 -360, line 199 ZZ4960 +405.
+--   .retained_none_later_end (ZZRJ, D3): D at 'none'. A successor at 'none' is not live: no equity-method row, no
+--     exit, P3 and P4 carry nothing for ZZRJ and the 360 stays on ZZ3600. after_periods names P3 and P4 so that an
+--     empty expectation is still judged.
+--   Before K2.4b the exit window began at the disposal period + 1, so line 106 was outside it: ZZRV's and ZZRW's
+--   ZZ3600 -360 was missing and line 199 was 360 short.
+-- konsolidat#310 K2.4d: a stake kept at 'equity' in an entity that holds another. The descendant steps from 'full' to
+--   'equity' in P + 1 (weakest link) and stays live; that step is an exit of the descendant in P (actuals only), so the
+--   exit journal reverses its layer-1 balances. Fixture E is fixture A with ZZRB (USD, net assets 200, P3 profit 40)
+--   held 100% by ZZRA, a fair value of 420, and exit_gain_loss_account ZZ4960; its blocks are keyed on ZZRA's
+--   disposal at fair value 420, fixture A's on 360:
+--   .retained_equity_with_descendants (E): DSP line 0 ZZ1100 -1,250 | ZZ2100 +250, 103 CTA +50, 106 ZZ3600 +420,
+--     111 ZZ1000 +840, 199 ZZ4950 -310; ZZRB's exit in P2 line 0 ZZ1100 -200, 199 ZZ4960 +200; no exit of ZZRA. P3
+--     equity_method ZZRA EQ_INVEST +30 | EQ_INCOME -30 and ZZRB EQ_INVEST +12 | EQ_INCOME -12, no 'entity' row.
+--   .retained_equity_with_descendants_later_exit (E2, ZZRA's successor ending 30 Apr): E plus the P4 exits, ZZRA line
+--     105 EQ_INVEST -30 and ZZ3600 -420, 199 ZZ4960 +450; ZZRB line 105 EQ_INVEST -12, 199 ZZ4960 +12 (FCTB layer
+--     ownership_exit). Keyed on ZZRA's successor ending 2026-04-30.
+--   Before K2.4d ZZRB's P2 exit journal was missing (its 200 stayed on ZZ1100) and E2's ZZRB P4 exit reversed nothing.
+-- konsolidat#310 K2.4 review, finding 1: .retained_equity_with_descendants_pro_rate (E3, ZZQA holding ZZQB): E under
+--   'Pro-rate by days', ZZQA sold on 2026-02-15 and ZZQB's 40 earned in February; 13 of February's 28 days follow the
+--   cut. DSP line 0 ZZ1100 -1,250 | ZZ2100 +250, 103 CTA +50, 105 ZZ4000 +23.214286, 106 ZZ3600 +420, 111 ZZ1000 +840,
+--   199 ZZ4950 -333.214286; ZZQB's exit in P2 line 0 ZZ1100 -240, 106 ZZ4000 +18.571429, 199 ZZ4960 +221.428571.
+--   Before the fix ZZQB's exit had no cut date, so line 106 was missing and line 199 read +240.
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
 -- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only the groups and entities in the expected table are judged, and each
@@ -159,7 +190,40 @@ with expected as (
         union all select 'ZZRG', 'ZZRA', 2026, 2, 111, 'ZZ1000', 840
         union all select 'ZZRG', 'ZZRA', 2026, 2, 199, 'ZZ4950', -250
     )
-    where 'ZZRA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+    where ('ZZRA', toFloat64(360)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+
+    union all
+
+    -- K2.4d, E and E2 (ZZRA holding ZZRB): fixture A's journal with the stake kept at fair value 420
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRA' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1250) as amount
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 0, 'ZZ2100', 250
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 103, 'CTA', 50
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 106, 'ZZ3600', 420
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 111, 'ZZ1000', 840
+        union all select 'ZZRG', 'ZZRA', 2026, 2, 199, 'ZZ4950', -310
+    )
+    where ('ZZRA', toFloat64(420)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+
+    union all
+
+    -- K2.4b (ZZRV D, ZZRW D2, ZZRJ D3): fixture A's disposal journal, unchanged
+    select * from (
+        select 'ZZRG' as consolidation_group, e as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(l.1) as line_no, l.2 as main_account, toFloat64(l.3) as amount
+        from (select arrayJoin(['ZZRV', 'ZZRW', 'ZZRJ']) as e) as ents
+        array join [(0, 'ZZ1100', -1250), (0, 'ZZ2100', 250), (103, 'CTA', 50), (106, 'ZZ3600', 360),
+                    (111, 'ZZ1000', 840), (199, 'ZZ4950', -250)] as l
+    )
+    where data_area_id in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
 
     union all
 
@@ -194,6 +258,23 @@ with expected as (
     )
     where 'ZZRP' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
 
+    union all
+
+    -- K2.4 review, finding 1, E3 (ZZQA holding ZZQB, sold 2026-02-15 under 'Pro-rate by days'): line 105 takes back
+    -- 13/28 of P2's revenue of -50
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZQA' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1250) as amount
+        union all select 'ZZRG', 'ZZQA', 2026, 2, 0, 'ZZ2100', 250
+        union all select 'ZZRG', 'ZZQA', 2026, 2, 103, 'CTA', 50
+        union all select 'ZZRG', 'ZZQA', 2026, 2, 105, 'ZZ4000', 50.0 * 13 / 28
+        union all select 'ZZRG', 'ZZQA', 2026, 2, 106, 'ZZ3600', 420
+        union all select 'ZZRG', 'ZZQA', 2026, 2, 111, 'ZZ1000', 840
+        union all select 'ZZRG', 'ZZQA', 2026, 2, 199, 'ZZ4950', -(-1000 + 50 + 50.0 * 13 / 28 + 420 + 840)
+    )
+    where 'ZZQA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
 ),
 
 actual as (
@@ -217,6 +298,164 @@ expected_after as (
         select disposed_entity from {{ source('epm_staging', 'business_disposals') }}
         where retained_interest_method = 'equity'
     )
+
+    union all
+
+    {# K2.4d: E and E2, ZZRB equity-accounted in P3 (30% of 40); E2's P4 exits on the ownership_exit layer #}
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRB' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(3) as fiscal_period, 'equity_method' as layer, 'EQ_INVEST' as main_account,
+               toFloat64(12) as amount
+        union all select 'ZZRG', 'ZZRB', 2026, 3, 'equity_method', 'EQ_INCOME', -12
+    )
+    where ('ZZRA', toFloat64(420)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+
+    union all
+
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRA' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(4) as fiscal_period, 'ownership_exit' as layer, 'EQ_INVEST' as main_account,
+               toFloat64(-30) as amount
+        union all select 'ZZRG', 'ZZRA', 2026, 4, 'ownership_exit', 'ZZ3600', -420
+        union all select 'ZZRG', 'ZZRA', 2026, 4, 'ownership_exit', 'ZZ4960', 450
+        union all select 'ZZRG', 'ZZRB', 2026, 4, 'ownership_exit', 'EQ_INVEST', -12
+        union all select 'ZZRG', 'ZZRB', 2026, 4, 'ownership_exit', 'ZZ4960', 12
+    )
+    where ('ZZRA', toFloat64(420)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+      and ('ZZRG', 'ZZRA', toDate('2026-04-30')) in (
+        select consolidation_group, data_area_id, toDate(end_date) from {{ source('epm_staging', 'ownership_periods') }}
+    )
+
+    union all
+
+    {# K2.4b: D (ZZRV) and D2 (ZZRW), P3 and P4; the exit is the ownership_exit layer #}
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRV' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(3) as fiscal_period, 'equity_method' as layer, 'EQ_INVEST' as main_account,
+               toFloat64(30) as amount
+        union all select 'ZZRG', 'ZZRV', 2026, 3, 'equity_method', 'EQ_INCOME', -30
+        union all select 'ZZRG', 'ZZRV', 2026, 4, 'ownership_exit', 'EQ_INVEST', -30
+        union all select 'ZZRG', 'ZZRV', 2026, 4, 'ownership_exit', 'ZZ3600', -360
+        union all select 'ZZRG', 'ZZRV', 2026, 4, 'ownership_exit', 'ZZ4960', 390
+        union all select 'ZZRG', 'ZZRW', 2026, 3, 'equity_method', 'EQ_INVEST', 30
+        union all select 'ZZRG', 'ZZRW', 2026, 3, 'equity_method', 'EQ_INCOME', -30
+        union all select 'ZZRG', 'ZZRW', 2026, 4, 'equity_method', 'EQ_INVEST', 15
+        union all select 'ZZRG', 'ZZRW', 2026, 4, 'equity_method', 'EQ_INCOME', -15
+        union all select 'ZZRG', 'ZZRW', 2026, 4, 'ownership_exit', 'EQ_INVEST', -45
+        union all select 'ZZRG', 'ZZRW', 2026, 4, 'ownership_exit', 'ZZ3600', -360
+        union all select 'ZZRG', 'ZZRW', 2026, 4, 'ownership_exit', 'ZZ4960', 405
+    )
+    where data_area_id in (
+        select disposed_entity from {{ source('epm_staging', 'business_disposals') }}
+        where retained_interest_method = 'equity'
+    )
+),
+
+{# the (group, entity, period) judged on gold_fully_consolidated_tb: every one expected_after names, and D3's (ZZRJ)
+   P3 and P4, where nothing is expected, so that any row there is an extra row #}
+after_periods as (
+    select distinct consolidation_group, data_area_id, fiscal_year, fiscal_period from expected_after
+
+    union all
+
+    select 'ZZRG', 'ZZRJ', toUInt16(2026), toUInt16(arrayJoin([3, 4]))
+    where 'ZZRJ' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+),
+
+{# K2.4b: the exit journal by line, for D and D2; D3 (ZZRJ) is judged with no line expected #}
+expected_exit as (
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRV' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(4) as fiscal_period, toUInt16(105) as line_no, 'EQ_INVEST' as main_account,
+               toFloat64(-30) as amount
+        union all select 'ZZRG', 'ZZRV', 2026, 4, 105, 'ZZ3600', -360
+        union all select 'ZZRG', 'ZZRV', 2026, 4, 199, 'ZZ4960', 390
+        union all select 'ZZRG', 'ZZRW', 2026, 4, 105, 'EQ_INVEST', -45
+        union all select 'ZZRG', 'ZZRW', 2026, 4, 105, 'ZZ3600', -360
+        union all select 'ZZRG', 'ZZRW', 2026, 4, 199, 'ZZ4960', 405
+    )
+    where data_area_id in (
+        select disposed_entity from {{ source('epm_staging', 'business_disposals') }}
+        where retained_interest_method = 'equity'
+    )
+
+    union all
+
+    {# K2.4d: E, ZZRB's step to equity is its exit in P2 #}
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRB' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-200) as amount
+        union all select 'ZZRG', 'ZZRB', 2026, 2, 199, 'ZZ4960', 200
+    )
+    where ('ZZRA', toFloat64(420)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+
+    union all
+
+    {# K2.4d: E2, the later exits of ZZRA and ZZRB in P4 #}
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRA' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(4) as fiscal_period, toUInt16(105) as line_no, 'EQ_INVEST' as main_account,
+               toFloat64(-30) as amount
+        union all select 'ZZRG', 'ZZRA', 2026, 4, 105, 'ZZ3600', -420
+        union all select 'ZZRG', 'ZZRA', 2026, 4, 199, 'ZZ4960', 450
+        union all select 'ZZRG', 'ZZRB', 2026, 4, 105, 'EQ_INVEST', -12
+        union all select 'ZZRG', 'ZZRB', 2026, 4, 199, 'ZZ4960', 12
+    )
+    where ('ZZRA', toFloat64(420)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+      and ('ZZRG', 'ZZRA', toDate('2026-04-30')) in (
+        select consolidation_group, data_area_id, toDate(end_date) from {{ source('epm_staging', 'ownership_periods') }}
+    )
+
+    union all
+
+    {# K2.4 review, finding 1, E3: ZZQB's exit in P2 cut on 15 Feb, 13/28 of its February revenue of -40 on line 106 #}
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZQB' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-240) as amount
+        union all select 'ZZRG', 'ZZQB', 2026, 2, 106, 'ZZ4000', 40.0 * 13 / 28
+        union all select 'ZZRG', 'ZZQB', 2026, 2, 199, 'ZZ4960', 240 - 40.0 * 13 / 28
+    )
+    where 'ZZQA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+),
+
+exit_entities as (
+    select distinct consolidation_group, data_area_id from expected_exit
+    union all
+    select 'ZZRG', 'ZZRJ'
+    where 'ZZRJ' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+    union all
+    {# K2.4 review, finding 1, E3: ZZQA too, where no exit line is expected #}
+    select 'ZZRG', 'ZZQA'
+    where 'ZZQA' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+    union all
+    {# K2.4d: E judges ZZRA too, where no exit line is expected (it stays an associate) #}
+    select 'ZZRG', arrayJoin(['ZZRA', 'ZZRB'])
+    where ('ZZRA', toFloat64(420)) in (
+        select disposed_entity, toFloat64(retained_interest_fair_value)
+        from {{ source('epm_staging', 'business_disposals') }}
+    )
+),
+
+actual_exit as (
+    select consolidation_group, data_area_id, toUInt16(fiscal_year) as fiscal_year,
+           toUInt16(fiscal_period) as fiscal_period, toUInt16(line_no) as line_no,
+           toString(main_account) as main_account, toFloat64(adjustment_amount) as amount
+    from {{ ref('gold_ownership_exit_journal') }}
+    where (consolidation_group, data_area_id) in (select consolidation_group, data_area_id from exit_entities)
 ),
 
 actual_after as (
@@ -225,7 +464,7 @@ actual_after as (
            toString(main_account) as main_account, sum(toFloat64(amount)) as layer_amount
     from {{ ref('gold_fully_consolidated_tb') }}
     where (consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period)) in (
-        select consolidation_group, data_area_id, fiscal_year, fiscal_period from expected_after
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period from after_periods
     )
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, adjustment_type, main_account
     having abs(layer_amount) > {{ materiality_floor() }}
@@ -253,6 +492,18 @@ tagged as (
     select consolidation_group, data_area_id, fiscal_year, fiscal_period, layer, toUInt16(0) as line_no,
            main_account, layer_amount as amount, toInt8(-1) as tag
     from actual_after
+
+    union all
+
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, 'exit journal' as layer, line_no,
+           main_account, amount, toInt8(1) as tag
+    from expected_exit
+
+    union all
+
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, 'exit journal' as layer, line_no,
+           main_account, amount, toInt8(-1) as tag
+    from actual_exit
 )
 
 select

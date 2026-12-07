@@ -1,15 +1,21 @@
--- gate: build gold_entity_ownership gold_ownership_exits assert_disposal_accounts_declared
--- gate: expect assert_disposal_accounts_declared flag 1 field=retained_equity_descendants
--- konsolidat#310 K2.3 review finding 1 (standing rule, refuse/report principle; not Deepak Pai's pick): a disposal
--- that keeps a stake at the equity method, of an entity that holds other entities, is refused until K2.4. In the
--- period after the sale the weakest-link method makes ZZRU 'equity' too, so ZZRU stays live and gets no exit journal,
--- while line 106 already values ZZRT's stake with ZZRU inside it: ZZRU would be counted twice.
--- retained_interest_method 'equity'. One row: field retained_equity_descendants, naming ZZRU.
--- On the base (afb91cb) nothing flagged: the disposal passed every check.
--- Base: assert_exit_accounts_declared.ancestor_sold.sql. ZZRG holds 80% of the sub-group ZZRT (Business Combination
--- 2026-01-01); ZZRT holds 100% of ZZRU. One change: the Business Disposal BD-ZZRG-ZZRT-2026-03-31 sells 50% for 560 USD
--- and keeps 30% (fair value 340 USD) on the root's retained_interest_account ZZ3600; ZZRT's Ownership Period ends on
--- the disposal date and a successor holds the 30% kept from 2026-04-01 (konsolidat#310 K2.2).
+-- gate: build gold_ownership_exits gold_entity_ownership gold_consolidated_trial_balance gold_acquisition_adjustments gold_business_combination_journal gold_business_disposal_journal gold_consolidation_adjustments gold_equity_method_associates gold_fx_revaluation gold_goodwill_amortisation_journal gold_ic_reconciliation gold_ic_eliminations gold_nci_attribution_journal gold_ownership_exit_journal gold_ic_side_slices gold_fully_consolidated_tb assert_disposal_hand_table assert_disposal_journal_balances assert_disposal_gain_loss_exists assert_exit_out_of_scope_named assert_exit_accounts_declared assert_exit_derecognises_carried assert_end_to_end_bs_balances
+-- gate: expect assert_disposal_hand_table pass
+-- gate: expect assert_disposal_journal_balances pass
+-- gate: expect assert_exit_accounts_declared pass
+-- gate: expect assert_exit_derecognises_carried pass
+-- gate: expect assert_end_to_end_bs_balances pass
+-- konsolidat#310 K2.4b, fixture D3: fixture D with method 'none' (the stake is a financial asset, not an associate).
+-- Entity ZZRJ: fixture A (assert_disposal_hand_table.retained_equity.sql, its header works out the disposal) with
+-- the successor Ownership Period at 'none' ending 2026-04-30 (FY2026 P4) and no further Business Disposal: a bare exit.
+-- Group ZZRG (USD) declares exit_gain_loss_account ZZ4960 and retained_interest_account ZZ3600. Entity ZZRJ (EUR), every
+-- rate from P2 on 1.25. Business Disposal BD-ZZRG-ZZRJ-2026-02-28 in P2: 70% sold for 840 USD, 30% kept, method 'none', fair
+-- value 360 USD; its journal posts line 106 Dr ZZ3600 360 (the stake kept). P3 profit 80 EUR x 1.25 = 100 USD.
+-- Hand figures (Dr positive): P2 disposal journal as fixture A, line 106 ZZ3600 +360. A successor at 'none' is not
+-- live, so its end raises no exit and the equity method posts nothing: P3 and P4 carry no row for ZZRJ in
+-- gold_fully_consolidated_tb, and the 360 stays on ZZ3600.
+-- Inputs named so they exist (empty): epm_staging.consolidation_adjustments, epm_staging.ic_balances,
+-- epm_staging.ic_elimination_rules, epm_staging.intercompany_accounts, epm_staging.historical_equity_rates.
+-- konsol#348 S4-Q7 (a): the one Rate Set flagged Is Actuals.
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS nci_measurement String DEFAULT '';
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS accounting_framework String DEFAULT '';
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS framework_note String DEFAULT '';
@@ -31,6 +37,7 @@ ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS ic_difference
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS ic_difference_tolerance Float64 DEFAULT 0;
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS partial_period_treatment String DEFAULT '';
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS exit_gain_loss_account String DEFAULT '';
+ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS retained_interest_account String DEFAULT '';
 ALTER TABLE epm_staging.consolidation_ancestry ADD COLUMN IF NOT EXISTS path_id String, ADD COLUMN IF NOT EXISTS link_owner_group String, ADD COLUMN IF NOT EXISTS link_owner_data_area_id String;
 ALTER TABLE epm_staging.ownership_periods ADD COLUMN IF NOT EXISTS owner_group String, ADD COLUMN IF NOT EXISTS owner_data_area_id String, MODIFY ORDER BY (consolidation_group, data_area_id, effective_date, owner_group, owner_data_area_id);
 CREATE TABLE IF NOT EXISTS epm_staging.consolidation_method_declarations (consolidation_group String, data_area_id String, consolidation_method String, effective_date Date, end_date Date DEFAULT '9999-12-31', reason String, updated_at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (consolidation_group, data_area_id, effective_date);
@@ -43,34 +50,27 @@ CREATE TABLE IF NOT EXISTS epm_staging.business_combination_costs (parent String
 CREATE TABLE IF NOT EXISTS epm_staging.business_disposals (name String, consolidation_group String, disposed_entity String, disposal_date Date, share_disposed_pct Float64, retained_interest_pct Float64, proceeds_currency String, total_proceeds Float64, ownership_period String, retained_interest_fair_value Float64 DEFAULT 0, retained_interest_currency String DEFAULT '', retained_interest_method String DEFAULT '', retained_ownership_period String DEFAULT '') ENGINE = MergeTree ORDER BY name;
 CREATE TABLE IF NOT EXISTS epm_staging.business_disposal_proceeds (parent String, idx UInt16, component String, amount Float64, currency String, settlement_date Date, description String) ENGINE = MergeTree ORDER BY (parent, idx);
 ALTER TABLE epm_gold.gold_trial_balance_by_partner ADD COLUMN IF NOT EXISTS is_year_end_close UInt8 DEFAULT 0;
-ALTER TABLE epm_staging.group_exchange_rates ADD COLUMN IF NOT EXISTS rate_set String;
 INSERT INTO epm_staging.consolidation_ancestry
   (consolidation_group, data_area_id, link_group, link_data_area_id, link_depth, depth, path, path_id, link_owner_group, link_owner_data_area_id)
 VALUES
-  ('ZZRG', 'ZZRT', 'ZZRG', 'ZZRT', 1, 1, 'ZZRG/ZZRT', 'ZZRG/ZZRT', 'ZZRG', ''),
-  ('ZZRG', 'ZZRU', 'ZZRG', 'ZZRT', 1, 2, 'ZZRG/ZZRT/ZZRU', 'ZZRG/ZZRT/ZZRU', 'ZZRG', ''),
-  ('ZZRG', 'ZZRU', 'ZZRG', 'ZZRU', 2, 2, 'ZZRG/ZZRT/ZZRU', 'ZZRG/ZZRT/ZZRU', 'ZZRG', 'ZZRT');
+  ('ZZRG', 'ZZRJ', 'ZZRG', 'ZZRJ', 1, 1, 'ZZRG/ZZRJ', 'ZZRG/ZZRJ', 'ZZRG', '');
 INSERT INTO epm_staging.consolidation_hierarchy
   (consolidation_group, data_area_id, parent_group, hierarchy_level, path)
 VALUES
-  ('ZZRG', 'ZZRT', '', 1, 'ZZRG'),
-  ('ZZRG', 'ZZRU', '', 2, 'ZZRG/ZZRT');
+  ('ZZRG', 'ZZRJ', '', 1, 'ZZRG');
 INSERT INTO epm_staging.ownership_periods
   (consolidation_group, data_area_id, effective_date, end_date, ownership_pct, consolidation_method, owner_group, owner_data_area_id, is_disposal, disposal_date)
 VALUES
-  ('ZZRG', 'ZZRT', '2026-01-01', '2026-03-31', 80, 'full', 'ZZRG', '', 1, '2026-03-31'),
-  ('ZZRG', 'ZZRT', '2026-04-01', '2149-06-06', 30, 'equity', 'ZZRG', '', 0, '9999-12-31'),
-  ('ZZRG', 'ZZRU', '2026-01-01', '2149-06-06', 100, 'full', 'ZZRG', 'ZZRT', 0, '9999-12-31');
+  ('ZZRG', 'ZZRJ', '2026-01-01', '2026-02-28', 100, 'full', 'ZZRG', '', 1, '2026-02-28'),
+  ('ZZRG', 'ZZRJ', '2026-03-01', '2026-04-30', 30, 'none', 'ZZRG', '', 0, '9999-12-31');
 INSERT INTO epm_staging.entities
   (data_area_id, entity_name, parent_entity, is_group, status, accounting_currency, country, erp_source)
 VALUES
-  ('ZZRT', 'ZZ Sub-group Holding', 'ZZRG', 0, 'Active', 'EUR', 'DE', ''),
-  ('ZZRU', 'ZZ Held Subsidiary', 'ZZRT', 0, 'Active', 'EUR', 'DE', '');
+  ('ZZRJ', 'ZZ Disposed Subsidiary', 'ZZRG', 0, 'Active', 'EUR', 'DE', '');
 INSERT INTO epm_silver.silver_entity_currencies
   (data_area_id, accounting_currency)
 VALUES
-  ('ZZRT', 'EUR'),
-  ('ZZRU', 'EUR');
+  ('ZZRJ', 'EUR');
 INSERT INTO epm_silver.silver_main_accounts
   (main_account_id, account_name, account_type, account_type_name, is_pnl, is_balance_sheet, is_equity, fx_method, is_posting, is_retained_earnings, uses_historical_rate)
 VALUES
@@ -86,22 +86,18 @@ VALUES
   ('ZZ3600', 'ZZ retained interest in former subsidiaries', 'Asset', 'Asset', 0, 1, 0, 'closing', 1, 0, 0),
   ('ZZ4000', 'ZZ revenue', 'Revenue', 'Revenue', 1, 0, 0, 'average', 1, 0, 0),
   ('ZZ4950', 'ZZ gain or loss on disposal', 'Revenue', 'Revenue', 1, 0, 0, 'average', 1, 0, 0),
-  ('ZZ4960', 'ZZ gain or loss on exit', 'Revenue', 'Revenue', 1, 0, 0, 'average', 1, 0, 0);
+  ('ZZ4960', 'ZZ gain or loss on ownership exit', 'Revenue', 'Revenue', 1, 0, 0, 'average', 1, 0, 0);
 INSERT INTO epm_gold.consolidation_groups
   (consolidation_group, data_area_id, entity_name, reporting_currency,
    nci_measurement, accounting_framework, goodwill_treatment, acquisition_costs_treatment, measurement_period, bargain_purchase,
    goodwill_account, fair_value_adjustment_account, investment_account, nci_account, bargain_purchase_gain_account,
    disposal_gain_loss_account, disposal_proceeds_account, partial_period_treatment, exit_gain_loss_account, retained_interest_account)
 VALUES
-  ('ZZRG', '', 'ZZ Exit Group', 'USD',
+  ('ZZRG', '', 'ZZ Disposal Group', 'USD',
    'partial', 'IFRS', 'Impairment only', 'Expense', 'Off', 'Recognise gain',
    'ZZ1800', 'ZZ1900', 'ZZ3500', 'ZZ3400', '',
    'ZZ4950', 'ZZ1000', 'Whole period', 'ZZ4960', 'ZZ3600'),
-  ('ZZRG', 'ZZRT', 'ZZ Sub-group Holding', 'USD',
-   '', '', '', '', '', '',
-   '', '', '', '', '',
-   '', '', '', '', ''),
-  ('ZZRG', 'ZZRU', 'ZZ Held Subsidiary', 'USD',
+  ('ZZRG', 'ZZRJ', 'ZZ Disposed Subsidiary', 'USD',
    '', '', '', '', '', '',
    '', '', '', '', '',
    '', '', '', '', '');
@@ -126,54 +122,58 @@ ALTER TABLE epm_staging.group_exchange_rates ADD COLUMN IF NOT EXISTS rate_set S
 INSERT INTO epm_staging.group_exchange_rates
   (to_currency, from_currency, fiscal_year, fiscal_period, rate_type, rate, document, rate_set)
 VALUES
-  ('USD', 'EUR', 2026, 1, 'Closing', 1.0, 'ZZ-GER-2026-01', 'ZZACT'),
-  ('USD', 'EUR', 2026, 1, 'Average', 1.0, 'ZZ-GER-2026-01', 'ZZACT'),
-  ('USD', 'EUR', 2026, 2, 'Closing', 1.0, 'ZZ-GER-2026-02', 'ZZACT'),
-  ('USD', 'EUR', 2026, 2, 'Average', 1.0, 'ZZ-GER-2026-02', 'ZZACT'),
-  ('USD', 'EUR', 2026, 3, 'Closing', 1.0, 'ZZ-GER-2026-03', 'ZZACT'),
-  ('USD', 'EUR', 2026, 3, 'Average', 1.0, 'ZZ-GER-2026-03', 'ZZACT'),
-  ('USD', 'EUR', 2026, 4, 'Closing', 1.0, 'ZZ-GER-2026-04', 'ZZACT'),
-  ('USD', 'EUR', 2026, 4, 'Average', 1.0, 'ZZ-GER-2026-04', 'ZZACT'),
-  ('USD', 'EUR', 2026, 5, 'Closing', 1.0, 'ZZ-GER-2026-05', 'ZZACT'),
-  ('USD', 'EUR', 2026, 5, 'Average', 1.0, 'ZZ-GER-2026-05', 'ZZACT');
+  ('USD', 'EUR', 2026, 1, 'Closing', 1.20, 'ZZ-GER-2026-01', 'ZZACT'),
+  ('USD', 'EUR', 2026, 1, 'Average', 1.20, 'ZZ-GER-2026-01', 'ZZACT'),
+  ('USD', 'EUR', 2026, 2, 'Closing', 1.25, 'ZZ-GER-2026-02', 'ZZACT'),
+  ('USD', 'EUR', 2026, 2, 'Average', 1.00, 'ZZ-GER-2026-02', 'ZZACT'),
+  ('USD', 'EUR', 2026, 3, 'Closing', 1.25, 'ZZ-GER-2026-03', 'ZZACT'),
+  ('USD', 'EUR', 2026, 3, 'Average', 1.25, 'ZZ-GER-2026-03', 'ZZACT'),
+  ('USD', 'EUR', 2026, 4, 'Closing', 1.25, 'ZZ-GER-2026-04', 'ZZACT'),
+  ('USD', 'EUR', 2026, 4, 'Average', 1.25, 'ZZ-GER-2026-04', 'ZZACT'),
+  ('USD', 'EUR', 2026, 5, 'Closing', 1.25, 'ZZ-GER-2026-05', 'ZZACT'),
+  ('USD', 'EUR', 2026, 5, 'Average', 1.25, 'ZZ-GER-2026-05', 'ZZACT');
 INSERT INTO epm_gold.gold_trial_balance_by_partner
   (data_area_id, fiscal_year, fiscal_period, main_account, account_name, account_type_name, is_balance_sheet, is_pnl, partner_data_area_id, period_debit, period_credit, period_net_amount, transaction_count)
 VALUES
-  ('ZZRT', 2026, 1, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, '', 500, 0, 500, 1),
-  ('ZZRT', 2026, 1, 'ZZ3000', 'ZZ share capital', 'Equity', 1, 0, '', 0, 500, -500, 1),
-  ('ZZRU', 2026, 1, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, '', 1000, 0, 1000, 1),
-  ('ZZRU', 2026, 1, 'ZZ2100', 'ZZ payables', 'Liability', 1, 0, '', 0, 200, -200, 1),
-  ('ZZRU', 2026, 1, 'ZZ3000', 'ZZ share capital', 'Equity', 1, 0, '', 0, 800, -800, 1),
-  ('ZZRU', 2026, 2, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, '', 300, 0, 300, 1),
-  ('ZZRU', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, '', 0, 300, -300, 1);
+  ('ZZRJ', 2026, 1, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, '', 950, 0, 950, 1),
+  ('ZZRJ', 2026, 1, 'ZZ2100', 'ZZ payables', 'Liability', 1, 0, '', 0, 200, -200, 1),
+  ('ZZRJ', 2026, 1, 'ZZ3000', 'ZZ share capital', 'Equity', 1, 0, '', 0, 100, -100, 1),
+  ('ZZRJ', 2026, 1, 'ZZ3100', 'ZZ retained earnings', 'Equity', 1, 0, '', 0, 650, -650, 1),
+  ('ZZRJ', 2026, 2, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, '', 50, 0, 50, 1),
+  ('ZZRJ', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, '', 0, 50, -50, 1),
+  ('ZZRJ', 2026, 3, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, '', 80, 0, 80, 1),
+  ('ZZRJ', 2026, 3, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, '', 0, 80, -80, 1);
 INSERT INTO epm_gold.gold_trial_balance
   (data_area_id, fiscal_year, fiscal_period, main_account, account_name, account_type_name, is_balance_sheet, is_pnl, period_debit, period_credit, period_net_amount, transaction_count)
 VALUES
-  ('ZZRT', 2026, 1, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 500, 0, 500, 1),
-  ('ZZRT', 2026, 1, 'ZZ3000', 'ZZ share capital', 'Equity', 1, 0, 0, 500, -500, 1),
-  ('ZZRU', 2026, 1, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 1000, 0, 1000, 1),
-  ('ZZRU', 2026, 1, 'ZZ2100', 'ZZ payables', 'Liability', 1, 0, 0, 200, -200, 1),
-  ('ZZRU', 2026, 1, 'ZZ3000', 'ZZ share capital', 'Equity', 1, 0, 0, 800, -800, 1),
-  ('ZZRU', 2026, 2, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 300, 0, 300, 1),
-  ('ZZRU', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 0, 300, -300, 1);
+  ('ZZRJ', 2026, 1, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 950, 0, 950, 1),
+  ('ZZRJ', 2026, 1, 'ZZ2100', 'ZZ payables', 'Liability', 1, 0, 0, 200, -200, 1),
+  ('ZZRJ', 2026, 1, 'ZZ3000', 'ZZ share capital', 'Equity', 1, 0, 0, 100, -100, 1),
+  ('ZZRJ', 2026, 1, 'ZZ3100', 'ZZ retained earnings', 'Equity', 1, 0, 0, 650, -650, 1),
+  ('ZZRJ', 2026, 2, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 50, 0, 50, 1),
+  ('ZZRJ', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 0, 50, -50, 1),
+  ('ZZRJ', 2026, 3, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 80, 0, 80, 1),
+  ('ZZRJ', 2026, 3, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 0, 80, -80, 1);
 INSERT INTO epm_staging.business_combinations
   (name, consolidation_group, acquired_entity, acquisition_date, share_acquired_pct, consideration_currency, total_consideration, net_assets_acquired, fair_value_adjustments, goodwill, bargain_purchase_gain, nci_at_acquisition, ownership_period, nci_measurement)
 VALUES
-  ('BC-ZZRG-ZZRT-2026-01-01', 'ZZRG', 'ZZRT', '2026-01-01', 80, 'USD', 400, 500, 0, 0, 0, 100, 'ZZ-OP-ZZRT', 'partial');
+  ('BC-ZZRG-ZZRJ-2026-01-01', 'ZZRG', 'ZZRJ', '2026-01-01', 100, 'USD', 900, 900, 0, 0, 0, 0, 'ZZ-OP-ZZRJ-1', 'partial');
 INSERT INTO epm_staging.business_combination_consideration
   (parent, idx, component, amount, currency, settlement_date, description)
 VALUES
-  ('BC-ZZRG-ZZRT-2026-01-01', 1, 'Cash', 400, 'USD', '2026-01-01', 'Cash paid at completion');
+  ('BC-ZZRG-ZZRJ-2026-01-01', 1, 'Cash', 900, 'USD', '2026-01-01', 'Cash paid at completion');
 INSERT INTO epm_staging.business_combination_acquired_balances
   (parent, idx, main_account, book_amount, fair_value_adjustment, note)
 VALUES
-  ('BC-ZZRG-ZZRT-2026-01-01', 1, 'ZZ1100', 500, 0, 'ZZ receivables'),
-  ('BC-ZZRG-ZZRT-2026-01-01', 2, 'ZZ3000', -500, 0, 'ZZ share capital');
+  ('BC-ZZRG-ZZRJ-2026-01-01', 1, 'ZZ1100', 950, 0, 'Receivables'),
+  ('BC-ZZRG-ZZRJ-2026-01-01', 2, 'ZZ2100', -200, 0, 'Payables'),
+  ('BC-ZZRG-ZZRJ-2026-01-01', 3, 'ZZ3000', -100, 0, 'Share capital'),
+  ('BC-ZZRG-ZZRJ-2026-01-01', 4, 'ZZ3100', -650, 0, 'Retained earnings at acquisition');
 INSERT INTO epm_staging.business_disposals
   (name, consolidation_group, disposed_entity, disposal_date, share_disposed_pct, retained_interest_pct, proceeds_currency, total_proceeds, ownership_period, retained_interest_method, retained_interest_fair_value, retained_interest_currency, retained_ownership_period)
 VALUES
-  ('BD-ZZRG-ZZRT-2026-03-31', 'ZZRG', 'ZZRT', '2026-03-31', 50, 30, 'USD', 560, 'ZZ-OP-ZZRT', 'equity', 340, 'USD', 'ZZ-OP-ZZRT-2');
+  ('BD-ZZRG-ZZRJ-2026-02-28', 'ZZRG', 'ZZRJ', '2026-02-28', 70, 30, 'USD', 840, 'ZZ-OP-ZZRJ-1', 'none', 360, 'USD', 'ZZ-OP-ZZRJ-2');
 INSERT INTO epm_staging.business_disposal_proceeds
   (parent, idx, component, amount, currency, settlement_date, description)
 VALUES
-  ('BD-ZZRG-ZZRT-2026-03-31', 1, 'Cash', 560, 'USD', '2026-03-31', 'Cash received at completion');
+  ('BD-ZZRG-ZZRJ-2026-02-28', 1, 'Cash', 840, 'USD', '2026-02-28', 'Cash received at completion');

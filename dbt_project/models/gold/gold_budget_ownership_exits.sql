@@ -17,6 +17,10 @@
    and labelled exit_kind = 'disposal'; every other exit is 'bare'. The layer posts a 'disposal' end against
    disposal_gain_loss_account.
 
+   konsolidat#310 K2.4d: include_retained_steps=false. The actuals take a descendant's step to equity under an
+   ancestor's retained 'equity' stake as an exit; the budget does not until konsol#660 B1 decides how its exit layer
+   treats a stake kept, so the budget's events are unchanged.
+
    One row per exit event: the columns of gold_ownership_exits, plus exit_kind. #}
 
 select
@@ -34,4 +38,4 @@ select
     x.cut_date as cut_date,
     x.own_link_ended as own_link_ended,
     x.exit_kind as exit_kind
-from {{ ownership_exits(include_disposals=true) }} as x
+from {{ ownership_exits(include_disposals=true, include_retained_steps=false) }} as x

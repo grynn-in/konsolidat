@@ -12,7 +12,20 @@
 --     and of the acquisition journal's opening_balance lines; equity is the chart's silver_main_accounts.is_equity,
 --     the classification gold_business_disposal_journal line (0) uses;
 --   - 'CTA', and the root's goodwill_account, fair_value_adjustment_account and nci_account;
---   - for an equity-method exit (task X5), EQ_INVEST: a pseudo-account outside the chart, so no list above holds it.
+--   - for an equity-method exit (task X5), EQ_INVEST: a pseudo-account outside the chart, so no list above holds it;
+--   - for an equity-method exit whose window a Business Disposal bounds, that disposal keeping an 'equity' stake
+--     (konsolidat#310 K2.4a), the root's retained_interest_account: the disposal booked the stake kept there (its line
+--     106, at fair value) and the equity method carried it on from P + 1, so the exit takes out the stake as well as
+--     EQ_INVEST. The disposal bounds the window when it is E's latest disposal before the exit period and no earlier
+--     exit of E in G falls after it (gold_ownership_exit_journal's lower bound). A stake kept at 'none' is a
+--     financial asset, not an associate, and is not raised by an exit. Fixtures: .retained_equity_later_exit (ZZRV:
+--     fixture A, a P3 profit, the successor ending 30 Apr) flagged 360 left on ZZ3600 before K2.4b (gold_ownership_exit_journal
+--     now reverses it on line 105); .retained_equity_exit_undeclared.must_flag (the same with no exit account and no
+--     P3 profit, so no exit journal) flags that 360 alone.
+--     The account is summed from the bounding disposal's period on, not over E's whole history (K2.4a'): an earlier
+--     stake of E kept at 'none' stays on the same account by design, and a re-acquisition does not reverse it. Fixture
+--     .retained_equity_after_none_stake (ZZRZ: 300 kept at 'none', re-acquired, 300 kept at 'equity', then a bare exit)
+--     flagged the first 300 before.
 -- Two parts of the FCTB are not E's carried balances and are taken out of the sum, read from their own models:
 --   - the acquisition journal's investment, proceeds, costs and bargain_gain lines: the parent's investment and the
 --     deal's settlement, which the disposal journal does not derecognise either (its header, "Not here");
@@ -65,7 +78,8 @@ root as (
         consolidation_group,
         any(goodwill_account) as goodwill_account,
         any(fair_value_adjustment_account) as fair_value_adjustment_account,
-        any(nci_account) as nci_account
+        any(nci_account) as nci_account,
+        any(retained_interest_account) as retained_interest_account
     from {{ source('epm_gold', 'consolidation_groups') }}
     where data_area_id = ''
     group by consolidation_group
@@ -104,16 +118,66 @@ opening_accounts as (
     where j.account_role = 'opening_balance' and ma.is_balance_sheet = 1 and coalesce(ea.is_equity, 0) = 0
 ),
 
+{# konsolidat#310 K2.4a: per equity exit, the Business Disposal that bounds its window: E's latest disposal in a period
+   before the exit period, with no other exit of E in G between them (ord = FY x 1000 + period). The disposal's
+   period is read from its journal (gold_business_disposal_journal, column deal = the disposal's name) and its
+   method from epm_staging.business_disposals. join_use_nulls = 0: no earlier exit reads previous_exit_ord 0. #}
+disposal_periods as (
+    select distinct j.consolidation_group as consolidation_group, j.data_area_id as data_area_id,
+        toUInt32(j.fiscal_year) * 1000 + j.fiscal_period as disposal_ord, bd.retained_interest_method as retained_interest_method
+    from {{ ref('gold_business_disposal_journal') }} as j
+    inner join {{ source('epm_staging', 'business_disposals') }} as bd
+        on bd.name = j.deal
+),
+
+exit_disposals as (
+    select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year, x.fiscal_period as fiscal_period,
+        argMax(d.retained_interest_method, d.disposal_ord) as retained_interest_method,
+        max(d.disposal_ord) as disposal_ord
+    from exits as x
+    inner join disposal_periods as d
+        on d.consolidation_group = x.consolidation_group and d.data_area_id = x.data_area_id
+    where x.method_before = 'equity'
+      and d.disposal_ord < toUInt32(x.fiscal_year) * 1000 + x.fiscal_period
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
+),
+
+previous_exits as (
+    select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
+        x.fiscal_year as fiscal_year, x.fiscal_period as fiscal_period,
+        max(toUInt32(p.fiscal_year) * 1000 + p.fiscal_period) as previous_exit_ord
+    from exits as x
+    inner join exits as p
+        on p.consolidation_group = x.consolidation_group and p.data_area_id = x.data_area_id
+    where (p.fiscal_year, p.fiscal_period) < (x.fiscal_year, x.fiscal_period)
+    group by x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period
+),
+
+bounding_disposals as (
+    select d.consolidation_group as consolidation_group, d.data_area_id as data_area_id,
+        d.fiscal_year as fiscal_year, d.fiscal_period as fiscal_period,
+        d.retained_interest_method as retained_interest_method,
+        d.disposal_ord as disposal_ord
+    from exit_disposals as d
+    left join previous_exits as p
+        on p.consolidation_group = d.consolidation_group and p.data_area_id = d.data_area_id
+        and p.fiscal_year = d.fiscal_year and p.fiscal_period = d.fiscal_period
+    where p.previous_exit_ord < d.disposal_ord
+),
+
+{# from_ord: the first period (FY x 1000 + period) whose movements count; 0 = all of E's history #}
 carried_accounts as (
     select x.consolidation_group as consolidation_group, x.data_area_id as data_area_id,
-        x.fiscal_year as fiscal_year, x.fiscal_period as fiscal_period, a.main_account as main_account
+        x.fiscal_year as fiscal_year, x.fiscal_period as fiscal_period, a.main_account as main_account,
+        toUInt32(0) as from_ord
     from exits as x
     inner join (select * from layer1_accounts union all select * from opening_accounts) as a
         on a.consolidation_group = x.consolidation_group and a.data_area_id = x.data_area_id
 
     union all
 
-    select x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, ra.main_account
+    select x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, ra.main_account, toUInt32(0)
     from exits as x
     inner join root_accounts as ra
         on ra.consolidation_group = x.consolidation_group
@@ -121,15 +185,27 @@ carried_accounts as (
 
     {# task X5: an equity-method associate carries the reserved pseudo-account EQ_INVEST (the share of its results,
        gold_equity_method_associates), which is outside the chart: neither list above can see it #}
-    select x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, 'EQ_INVEST'
+    select x.consolidation_group, x.data_area_id, x.fiscal_year, x.fiscal_period, 'EQ_INVEST', toUInt32(0)
     from exits as x
     where x.method_before = 'equity'
+
+    union all
+
+    {# konsolidat#310 K2.4a: the stake an 'equity' retained disposal booked on the root's retained_interest_account.
+       K2.4a': only from that disposal's period on, so an earlier stake of E on the same account is not summed in #}
+    select b.consolidation_group, b.data_area_id, b.fiscal_year, b.fiscal_period, r.retained_interest_account,
+        b.disposal_ord
+    from bounding_disposals as b
+    inner join root as r
+        on r.consolidation_group = b.consolidation_group
+    where b.retained_interest_method = 'equity'
 ),
 
 accounts as (
-    select distinct consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account
+    select consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account, min(from_ord) as from_ord
     from carried_accounts
     where main_account != ''
+    group by consolidation_group, data_area_id, fiscal_year, fiscal_period, main_account
 ),
 
 {# task X7: a re-entry ends the check. From the first later period in which gold_entity_ownership holds E live in G
@@ -214,6 +290,7 @@ carried as (
         on m.consolidation_group = a.consolidation_group and m.data_area_id = a.data_area_id
         and m.main_account = a.main_account
     where (m.fiscal_year, m.fiscal_period) <= (c.check_year, c.check_period)
+      and toUInt32(m.fiscal_year) * 1000 + m.fiscal_period >= a.from_ord
     group by a.consolidation_group, a.data_area_id, a.fiscal_year, a.fiscal_period, c.check_year, c.check_period,
         a.main_account
 ),

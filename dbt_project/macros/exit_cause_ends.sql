@@ -8,11 +8,15 @@
    other Ownership Period on the same node of that chain picks up the next day (effective_date <= ended_on + 1 and
    end_date > ended_on). An end that a successor Ownership Period or an owner-to-owner transfer continues does not
    take e out of the group, so it is not here; a method change or a lapsed declaration ends no link and is not here
-   either. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
+   either. One exception (konsolidat#310 K2.4 review, finding 1): the end of a node above e on the date of that node's
+   Business Disposal that kept a stake at 'equity' is kept although the stake's successor continues it, because e steps
+   to equity there and that step is its exit (K2.4d), as long as every link below that node on the path is held on the
+   disposal date (re-review, finding 2: an end on a path e has left cuts nothing). Actuals only: include_retained_steps=false (the budget, which takes
+   no step to equity before konsol#660 B1; K2.4 re-review, finding 1) leaves that exception out. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
    and the latest of those across paths (e leaves when its last path breaks): exit_cuts_from_sources() below.
 
    A macro returning a subquery, as declared_periods() is: used as `from {{ exit_cause_ends_from_sources() }} as ce`. #}
-{% macro exit_cause_ends_from_sources() %}
+{% macro exit_cause_ends_from_sources(include_retained_steps=true) %}
     (
         with chain_rows as (
             select distinct
@@ -34,11 +38,61 @@
             where s.row_from <= addDays(c.row_to, 1) and s.row_to > c.row_to
         )
 
+{%- if include_retained_steps %},
+
+        {# K2.4 re-review, finding 2: (g, e, path, node, date) where the node above e was sold on that date keeping an
+           'equity' stake while a link below it on the path was not held: an Ownership Period of the link (same owner)
+           covering the date at a method other than 'none'; a link with no Ownership Period at all counts as held, as in
+           assert_disposal_accounts_declared. e had left that path, so the disposal does not cut e's exit. #}
+        retained_dead_paths as (
+            select g, e, path_id, node_group, node_entity, on_date
+            from (
+                select up.consolidation_group as g, up.data_area_id as e, up.path_id as path_id,
+                    up.link_group as node_group, up.link_data_area_id as node_entity, d.disposal_date as on_date,
+                    lo.link_group as lo_group, lo.link_data_area_id as lo_entity,
+                    lo.link_owner_group as lo_owner_group, lo.link_owner_data_area_id as lo_owner_entity,
+                    countIf(p.data_area_id != '') as n_rows,
+                    countIf(p.data_area_id != '' and p.effective_date <= d.disposal_date
+                            and p.end_date >= d.disposal_date and p.consolidation_method != 'none') as n_held
+                from {{ source('epm_staging', 'consolidation_ancestry') }} as up
+                inner join {{ source('epm_staging', 'business_disposals') }} as d
+                    on d.consolidation_group = up.link_group and d.disposed_entity = up.link_data_area_id
+                inner join {{ source('epm_staging', 'consolidation_ancestry') }} as lo
+                    on lo.consolidation_group = up.consolidation_group and lo.data_area_id = up.data_area_id
+                    and lo.path_id = up.path_id
+                left join {{ source('epm_staging', 'ownership_periods') }} as p
+                    on p.consolidation_group = lo.link_group and p.data_area_id = lo.link_data_area_id
+                    and p.owner_group = lo.link_owner_group and p.owner_data_area_id = lo.link_owner_data_area_id
+                where up.consolidation_group != '' and up.data_area_id != ''
+                  and up.link_data_area_id != up.data_area_id
+                  and lo.link_depth > up.link_depth
+                  and d.retained_interest_method = 'equity' and toFloat64(d.retained_interest_pct) > 0.0
+                group by g, e, path_id, node_group, node_entity, on_date,
+                         lo_group, lo_entity, lo_owner_group, lo_owner_entity
+            )
+            where n_rows > 0 and n_held = 0
+        )
+{%- endif %}
+
         select g, e, path_id, row_to as ended_on
         from chain_rows
         where (g, e, node_group, node_entity, row_to) not in (
             select g, e, node_group, node_entity, row_to from continued_ends
         )
+{%- if include_retained_steps %}
+           {# konsolidat#310 K2.4 review, finding 1: a node above e whose Ownership Period ended on the date of a Business
+              Disposal of that node in its group that kept a stake at 'equity'. The stake's successor continues the
+              link, but e steps to equity there (K2.4d), so that end cuts e's exit #}
+           or (node_entity != e
+               and (node_group, node_entity, row_to) in (
+                   select consolidation_group, disposed_entity, disposal_date
+                   from {{ source('epm_staging', 'business_disposals') }}
+                   where retained_interest_method = 'equity' and toFloat64(retained_interest_pct) > 0.0
+               )
+               and (g, e, path_id, node_group, node_entity, row_to) not in (
+                   select g, e, path_id, node_group, node_entity, on_date from retained_dead_paths
+               ))
+{%- endif %}
     )
 {% endmacro %}
 
@@ -61,8 +115,9 @@
    One row per exit whose cut falls inside a declared Regular period, before its last day (an end on the last day
    removes no days): g, e, out_year, out_period (F, the exit's key), cut_year, cut_period, span_start, span_end (the
    period that holds the cut, epm_staging.fiscal_periods), cut_on, has_cut = 1.
+   include_retained_steps is passed to exit_cause_ends_from_sources(): false for the budget's exits.
    Used as `left join {{ exit_cuts_from_sources(ref('gold_ownership_exits')) }} as c`. #}
-{% macro exit_cuts_from_sources(exits) %}
+{% macro exit_cuts_from_sources(exits, include_retained_steps=true) %}
     (
         with ec_regular as (
             select toUInt16(fiscal_year) as ry, toUInt16(fiscal_period) as rp,
@@ -90,7 +145,7 @@
             select w.g as g, w.e as e, w.out_year as out_year, w.out_period as out_period, ce.path_id as path_id,
                 min(ce.ended_on) as path_cut_on
             from ec_windows as w
-            inner join {{ exit_cause_ends_from_sources() }} as ce
+            inner join {{ exit_cause_ends_from_sources(include_retained_steps) }} as ce
                 on ce.g = w.g and ce.e = w.e
             where ce.ended_on > w.opens_after and ce.ended_on <= w.closes_on
             group by w.g, w.e, w.out_year, w.out_period, ce.path_id

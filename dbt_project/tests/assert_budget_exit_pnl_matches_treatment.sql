@@ -75,7 +75,8 @@ exits as (
     from {{ ref('gold_budget_ownership_exits') }} as x
     inner join policy as p
         on p.consolidation_group = x.consolidation_group
-    left join {{ exit_cuts_from_sources(ref('gold_budget_ownership_exits')) }} as c
+    {# include_retained_steps=false, as gold_budget_ownership_exits (K2.4 re-review, finding 1) #}
+    left join {{ exit_cuts_from_sources(ref('gold_budget_ownership_exits'), include_retained_steps=false) }} as c
         on c.g = x.consolidation_group and c.e = x.data_area_id
         and c.out_year = toUInt16(x.out_fiscal_year) and c.out_period = toUInt16(x.out_fiscal_period)
     where p.budget_exit_treatment = 'Follow ownership'
@@ -156,3 +157,37 @@ from both_sides
 group by consolidation_group, data_area_id, exit_year, exit_period, scenario_id, cycle, layer, treatment, main_account
          {{ dim_group_by(dims=get_budget_dimensions(), leading=true) }}
 having abs(actual_total - expected_total) > 0.01
+{%- if var('fixture_tests', false) %}
+
+union all
+
+{# konsolidat#310 K2.4 re-review, finding 1 (compiled only under var fixture_tests): the budget takes no step to equity
+   before konsol#660 B1, so an ancestor's Business Disposal that kept an 'equity' stake is not a cut for it. Fixture
+   .retained_equity_ancestor: ZZKE sold on 2026-02-15 keeping 30% at 'equity', its descendant ZZKD's own link ends on
+   2026-02-20; ZZKD's ZZ4000 in P2 keeps 20 of 28 days: -100 EUR x 1.15 x 20/28 = -82.142857. A literal, so a model and
+   exit_cuts_from_sources() that agree on the wrong cut still flag. #}
+select 'exit-period P&L differs from the hand figure' as check_name,
+    consolidation_group, data_area_id as exited_entity, exit_year, exit_period, '' as scenario_id, '' as cycle,
+    '' as layer, 'Pro-rate by days' as treatment, main_account,
+    {{ dim_empty_strings(dims=get_budget_dimensions(), trailing=true) }}
+    sum(hand_amount) as expected_total, sum(fcb_amount) as actual_total
+from (
+    select * from (
+        select 'ZZKG' as consolidation_group, 'ZZKD' as data_area_id, toUInt16(2026) as exit_year,
+            toUInt16(2) as exit_period, 'ZZ4000' as main_account, toFloat64(-100.0 * 1.15 * 20 / 28) as hand_amount,
+            toFloat64(0) as fcb_amount
+    )
+    where 'ZZKE' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    select consolidation_group, data_area_id, toUInt16(fiscal_year), toUInt16(fiscal_period), main_account,
+        toFloat64(0), toFloat64(amount)
+    from {{ ref('gold_fully_consolidated_budget') }}
+    where consolidation_group = 'ZZKG' and data_area_id = 'ZZKD' and main_account = 'ZZ4000'
+      and toUInt16(fiscal_year) = 2026 and toUInt16(fiscal_period) = 2
+      and 'ZZKE' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+)
+group by consolidation_group, data_area_id, exit_year, exit_period, main_account
+having abs(actual_total - expected_total) > 0.01
+{%- endif %}
