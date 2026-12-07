@@ -1,7 +1,8 @@
--- gate: build gold_ownership_exits gold_entity_ownership gold_consolidated_trial_balance gold_acquisition_adjustments gold_business_combination_journal gold_fx_revaluation gold_goodwill_amortisation_journal gold_nci_attribution_journal gold_business_disposal_journal assert_disposal_hand_table assert_disposal_journal_balances assert_disposal_gain_loss_exists
+-- gate: build gold_ownership_exits gold_entity_ownership gold_consolidated_trial_balance gold_acquisition_adjustments gold_business_combination_journal gold_business_disposal_journal gold_consolidation_adjustments gold_equity_method_associates gold_fx_revaluation gold_goodwill_amortisation_journal gold_ic_reconciliation gold_ic_eliminations gold_nci_attribution_journal gold_ownership_exit_journal gold_ic_side_slices gold_fully_consolidated_tb assert_disposal_hand_table assert_disposal_journal_balances assert_disposal_gain_loss_exists assert_exit_out_of_scope_named
 -- gate: expect assert_disposal_hand_table pass
 -- gate: expect assert_disposal_journal_balances pass
 -- gate: expect assert_disposal_gain_loss_exists pass
+-- gate: expect assert_exit_out_of_scope_named pass
 -- konsolidat#310 K2.3 (Q3 B; decided 5 Dec 2026 by Deepak Pai on konsolidat#310): fixture A, a wholly owned
 -- subsidiary sold in part with a stake kept. The disposal journal books the stake the group keeps (line 106) at its
 -- fair value on the root's retained_interest_account, for 'equity' and 'none' alike, and derecognises the whole
