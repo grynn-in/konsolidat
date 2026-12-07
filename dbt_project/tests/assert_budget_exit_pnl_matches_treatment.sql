@@ -163,10 +163,11 @@ having abs(actual_total - expected_total) > 0.01
 
 union all
 
-{# konsolidat#310 K2.4 re-review, finding 1 (compiled only under var fixture_tests): the budget takes no step to equity
-   before konsol#660 B1, so an ancestor's Business Disposal that kept an 'equity' stake is not a cut for it. Fixture
-   .retained_equity_ancestor: ZZKE sold on 2026-02-15 keeping 30% at 'equity', its descendant ZZKD's own link ends on
-   2026-02-20; ZZKD's ZZ4000 in P2 keeps 20 of 28 days: -100 EUR x 1.15 x 20/28 = -82.142857. A literal, so a model and
+{# konsolidat#310 K2.4 re-review, finding 1; konsol#660 B1, task T2 (compiled only under var fixture_tests): the budget
+   takes a descendant's step to equity under an ancestor's retained 'equity' stake as an exit (include_retained_steps=true),
+   so the ancestor's Business Disposal date is the cut. Fixture .retained_equity_ancestor: ZZKE sold on 2026-02-15
+   keeping 30% at 'equity', its descendant ZZKD's own link ends on 2026-02-20; ZZKD's ZZ4000 in P2 keeps 15 of 28 days
+   (the 15 Feb cut, not its own 20 Feb end): -100 EUR x 1.15 x 15/28 = -61.607143. A literal, so a model and
    exit_cuts_from_sources() that agree on the wrong cut still flag. #}
 select 'exit-period P&L differs from the hand figure' as check_name,
     consolidation_group, data_area_id as exited_entity, exit_year, exit_period, '' as scenario_id, '' as cycle,
@@ -176,7 +177,7 @@ select 'exit-period P&L differs from the hand figure' as check_name,
 from (
     select * from (
         select 'ZZKG' as consolidation_group, 'ZZKD' as data_area_id, toUInt16(2026) as exit_year,
-            toUInt16(2) as exit_period, 'ZZ4000' as main_account, toFloat64(-100.0 * 1.15 * 20 / 28) as hand_amount,
+            toUInt16(2) as exit_period, 'ZZ4000' as main_account, toFloat64(-100.0 * 1.15 * 15 / 28) as hand_amount,
             toFloat64(0) as fcb_amount
     )
     where 'ZZKE' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
