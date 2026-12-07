@@ -468,6 +468,7 @@ deals as (
         toUInt8(d.holding_pct < 100.0 - 0.000001) as is_partly_owned,
         d.holding_pct as holding_pct,
         d.is_joint_operation as is_joint_operation,
+        d.is_equity_method as is_equity_method,
         d.has_combination as has_combination,
         toUInt8(d.holding_pct < 100.0 - 0.000001 and d.has_combination = 0
                 and d.combination_ancestors = '') as is_partly_owned_legacy,
