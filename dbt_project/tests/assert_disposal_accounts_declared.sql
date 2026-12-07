@@ -107,7 +107,8 @@
 --                               .retained_equity_multipath.must_flag
 --   retained_equity_to_none     the stake kept at 'equity' later moves to 'none' with the holding kept: not implemented
 --                               until konsolidat#436 (IAS 28.22 remeasurement; K2.4 review, finding 3; standing rule,
---                               NOT Deepak Pai's pick). Fixture: .retained_equity_then_none.must_flag
+--                               NOT Deepak Pai's pick). Fixtures: .retained_equity_then_none.must_flag;
+--                               .retained_equity_then_none_after_event (a later event bounds it; passes)
 -- Valid case that passes: .retained_stake. Not checked: a conflicting root method declaration, because the root declares
 -- no method (retained_interest_method lives on the disposal alone).
 -- Not checked here: the acquisition journal's accounts and policies are assert_acquisition_accounts_declared's.
@@ -409,13 +410,16 @@ retained_equity_other_paths as (
 
 -- konsolidat#310 K2.4 review, finding 3 (standing rule, refuse/report principle; NOT Deepak Pai's pick): the stake kept at
 -- 'equity' later moves to 'none' with the holding kept (influence lost). An Ownership Period of the disposed entity E at
--- 'equity' that starts after this disposal and before E's next Business Disposal or Business Combination in the group,
+-- 'equity' that starts after this disposal and ends before E's next Business Disposal or Business Combination in the group
+-- (K2.4 re-review, finding 3: a move to 'none' after a later event is that event's),
 -- whose end is picked up the next day by an Ownership Period of the same owner at 'none'. E is then not live, so its
 -- equity exit (gold_ownership_exit_journal line 105, K2.4b) would reverse the whole stake booked on line 106 as well as
 -- EQ_INVEST, where a stake kept at 'none' from the start keeps its carrying amount (fixture D3). The IAS 28.22
 -- remeasurement this needs is not designed: konsolidat#436. Judged here, on the disposal, because the disposal booked
 -- the stake and the message names the document to change; assert_exit_derecognises_carried reports amounts per account,
--- with no column for a reason. Field retained_equity_to_none, value the dates. Fixture: .retained_equity_then_none.must_flag.
+-- with no column for a reason. Field retained_equity_to_none, value the dates. The remedy named is to end the 'equity'
+-- Ownership Period: a Business Disposal of an entity held at 'equity' is refused (consolidation_method above).
+-- Fixtures: .retained_equity_then_none.must_flag; .retained_equity_then_none_after_event (passes).
 retained_next_event as (
     select bd.name as deal, min(ev.event_date) as next_event_date
     from {{ source('epm_staging', 'business_disposals') }} as bd
@@ -453,7 +457,9 @@ retained_equity_to_none as (
       and toFloat64(bd.retained_interest_pct) > 0.0
       and eq.consolidation_method = 'equity'
       and eq.effective_date > bd.disposal_date
-      and (ne.deal = '' or eq.effective_date < ne.next_event_date)
+      {# K2.4 re-review, finding 3: the 'equity' period ends before the next event; a move to 'none' after a later
+         event is that event's (fixture .retained_equity_then_none_after_event) #}
+      and (ne.deal = '' or eq.end_date < ne.next_event_date)
       and nn.consolidation_method = 'none'
       and nn.effective_date = addDays(eq.end_date, 1)
     group by bd.name
@@ -746,7 +752,7 @@ judged as (
             c.is_refusal = 1 and c.field = 'partial_period_treatment', 'disposal of a partly owned subsidiary mid-period under Pro-rate by days is not implemented until konsolidat#347: the NCI attribution ignores pro-rating',
             c.is_refusal = 1 and c.field = 'retained_equity_descendants', concat('a stake kept at the equity method in an entity that holds ', c.value, ' at the equity method is not supported: ', c.value, ' is an associate before and after the sale, so no exit takes out what the group carried for it, while line 106 already values the stake with ', c.value, ' inside it, so it would be counted twice (konsolidat#310 K2.4f). Keep the stake at ''none'' (IFRS 9)'),
             c.is_refusal = 1 and c.field = 'retained_equity_other_path', concat('a stake kept at the equity method in an entity through which the group also holds ', c.value, ', while ', c.value, ' is held on another path or has a declared method, is not supported: ', c.value, ' does not step to equity after the sale, so no exit takes it out, while line 106 values the stake with the disposed entity''s share of ', c.value, ' inside it, so that share would be counted twice (konsolidat#310 K2.4 review, finding 2). Keep the stake at ''none'' (IFRS 9)'),
-            c.is_refusal = 1 and c.field = 'retained_equity_to_none', concat('the stake kept at the equity method moves to ''none'' with the holding kept (', c.value, '): an associate whose influence is lost while the stake is kept is not implemented until konsolidat#436. Its exit would reverse the whole stake booked on line 106 as well as EQ_INVEST, where a stake kept at ''none'' keeps its carrying amount; the IAS 28.22 remeasurement at fair value is not designed. End the holding with a Business Disposal instead, or keep it at ''equity'''),
+            c.is_refusal = 1 and c.field = 'retained_equity_to_none', concat('the stake kept at the equity method moves to ''none'' with the holding kept (', c.value, '): an associate whose influence is lost while the stake is kept is not implemented until konsolidat#436. Its exit would reverse the whole stake booked on line 106 as well as EQ_INVEST, where a stake kept at ''none'' keeps its carrying amount; the IAS 28.22 remeasurement at fair value is not designed. End the ''equity'' Ownership Period instead (a Business Disposal of an entity held at ''equity'' is refused; the exit at the end of that Ownership Period derecognises the stake), or keep it at ''equity'''),
             c.is_refusal = 1 and c.field = 'retained_interest_method', concat('retained_interest_method ', c.value, ' does not fit the stake kept: a retained interest above 0 needs the method ''equity'' or ''none'' (IFRS 9), and a disposal that keeps nothing declares no method (konsolidat#310 K2.5)'),
             c.is_refusal = 1, concat('share_disposed_pct plus retained_interest_pct must equal the holding at the disposal date: ', c.value, ' (konsolidat#310 K2.5)'),
             c.value = '', 'missing',
