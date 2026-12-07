@@ -100,7 +100,7 @@ from tb_only_first_build import (  # noqa: E402
 
 #: konsol#287: dbt_project.yml ships no dimension, so every dbt call here passes
 #: the fixtures' own declaration (FIXTURE_DIMENSIONS in tb_only_first_build.py).
-DIM_VARS = fixture_dimension_vars()
+DIM_VARS = fixture_dimension_vars(fixture_tests=True)
 #: konsol#287 review: every fixture runs at FIXTURE_DIMENSIONS, so a model that
 #: breaks at zero dimensions (konsolidat#220's class: dim_select call sites that
 #: leave a dangling comma or an empty CTE) would pass the gate. These budget and
@@ -127,7 +127,7 @@ ZERO_DIM_FIXTURES = ("variance_budget_scenario.sql", "variance_node_two_budgets.
 #: SKIPPED the model the fixture expected REFUSED. The parse alone always
 #: enables them, so the manifest knows such a test's parents when a fixture
 #: needs them; a parse-time node is never run.
-PARSE_VARS = fixture_dimension_vars(fixture_only=True)
+PARSE_VARS = fixture_dimension_vars(fixture_only=True, fixture_tests=True)
 
 FIXTURES = os.path.join(REPO, "dbt_project", "test_fixtures")
 TESTS = os.path.join(REPO, "dbt_project", "tests")
@@ -331,10 +331,13 @@ def test_parents(manifest, tests):
 
 def fixture_vars(s, zero=False):
     """The one --vars payload for this fixture: its dimensions, plus
-    fixture_only_tests only when the fixture names a fixture-only test."""
+    fixture_only_tests only when the fixture names a fixture-only test, and
+    fixture_tests always (konsolidat#432: the hand-table tests run here only)."""
     named = {t for t, v, _n in s["expect"] if v != "built"}
     needs = bool(named & fixture_only_tests())
-    return zero_dimension_vars(fixture_only=needs) if zero else fixture_dimension_vars(fixture_only=needs)
+    if zero:
+        return zero_dimension_vars(fixture_only=needs, fixture_tests=True)
+    return fixture_dimension_vars(fixture_only=needs, fixture_tests=True)
 
 
 def passes(specs):

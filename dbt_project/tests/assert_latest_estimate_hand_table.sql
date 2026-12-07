@@ -15,7 +15,7 @@
 -- which seeds the table directly). It is not a `fixture_only_tests` test: that var is ON in
 -- ci_full_build.py's full builds (it marks a costly test, not fixture-shaped expectations), which ran
 -- this test there on data without ZZ_FC_LE: 6 expected rows missing.
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select

@@ -23,7 +23,7 @@
 -- +23 instead of -2, -1).
 -- Each fixture's block is vacuous where its Cycle is not approved (every real site). Flags one
 -- row per (cycle, layer, period, adjustment_type) missing, unexpected or off by more than 0.01.
-{{ config(severity='error') }}
+{{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
 with expected as (
     select * from (
