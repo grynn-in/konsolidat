@@ -41,6 +41,21 @@
        window without a journal for E, so E exits, in the period holding the sub-group's disposal date.
    Out of scope here (a WARN names them, task X8): a step to equity, a share that drops through another path.
 
+   One step to equity IS an exit (konsolidat#310 K2.4d; built under decision 1 of the K2.4 HMD, #310 comment
+   7473565228): E steps from 'full' or 'proportional' to 'equity' because a Business Disposal of an entity ABOVE it on
+   its chain kept a stake at 'equity'. From F on, the weakest-link method makes E an associate through the stake kept,
+   so E stays live and no other rule raises an event, while the disposal journal reverses the disposed entity alone
+   and its line 106 values the stake with E inside it. The exit takes E's line-consolidated balances out in P (the
+   period holding the disposal date, as above), and the equity method carries E from F. Detected as: live in both
+   periods, method_before 'full' or 'proportional', 'equity' at F, and a link on E's chain other than E's own ended in
+   the window (ex_end_links) by a Business Disposal of that node in its group that kept a stake at 'equity'. A stake
+   kept at 'none' needs no rule: E is then not live at F and exits above. E's own disposal is not this case (its
+   journal derecognises E). Actuals only (include_retained_steps): the budget (gold_budget_ownership_exits) takes no
+   such row before konsol#660 B1; its exit layer would post it as a bare end. exit_kind is 'bare'.
+   Known limits after K2.4d (konsolidat#310, to be filed): an intercompany balance between the disposed entity and E is
+   no longer eliminated once both are equity-accounted, and a dividend from E to the disposed entity is counted twice
+   (in the disposed entity's profit and in E's, each picked up by the equity method).
+
    One row per event: consolidation_group, data_area_id, fiscal_year, fiscal_period (P, the exit period),
    out_fiscal_year, out_fiscal_period (F), previous_fiscal_year, previous_fiscal_period (the declared period
    before F), method_before, share_before (effective_ownership_pct, 0..1 as ownership_resolution_ctes carries
@@ -76,8 +91,10 @@
 {# konsol#552 D2 (Q2 b): include_disposals=false (the default, the actuals) leaves out an exit whose link a
    Business Disposal of E ended (a stake kept or not, konsolidat#310 K2.2). include_disposals=true keeps those rows, for the budget, which has no disposal
    journal (gold_budget_ownership_exits). The result then carries exit_kind: 'disposal' for such a row, 'bare'
-   for every other. Both variants return the column, so a reader selects columns by name. #}
-{% macro ownership_exits(include_disposals=false) %}
+   for every other. Both variants return the column, so a reader selects columns by name.
+   konsolidat#310 K2.4d: include_retained_steps=true (the default, the actuals) adds the step to equity under an
+   ancestor's retained 'equity' stake (header). The budget passes false until konsol#660 B1. #}
+{% macro ownership_exits(include_disposals=false, include_retained_steps=true) %}
     (
         with ex_entities as (
             select distinct data_area_id
@@ -132,7 +149,13 @@
                     select fiscal_year, fiscal_period from {{ declared_periods() }} where period_type = 'Regular'
                 )) as out_is_regular
             from ex_marked
-            where is_live = 0 and prev_live = 1
+            where prev_live = 1
+              and (is_live = 0
+{%- if include_retained_steps %}
+                   {# K2.4d: a step to equity; kept below only when an ancestor's retained 'equity' disposal caused it #}
+                   or (is_live = 1 and prev_method in ('full', 'proportional') and consolidation_method = 'equity')
+{%- endif %}
+              )
         ),
 
         {# the links of E's chain that ended since the previous period began and before F, one row per (exit, ended row).
@@ -153,7 +176,14 @@
                 {# only E's own link is derecognised by E's disposal journal #}
                 toUInt8(a.link_data_area_id = c.data_area_id and coalesce(o.ended_by_disposal, 0) = 1) as own_disposal,
                 {# PR #424 re-review round 3, finding 1: this row is E's own link (the node of E itself) #}
-                toUInt8(a.link_data_area_id = c.data_area_id) as own_link
+                toUInt8(a.link_data_area_id = c.data_area_id) as own_link,
+                {# K2.4d: a node above E ended by a Business Disposal of it in its group that kept a stake at 'equity' #}
+                toUInt8(a.link_data_area_id != c.data_area_id and o.ended_by_retained = 1
+                    and (o.consolidation_group, o.data_area_id, assumeNotNull(o.end_date)) in (
+                        select consolidation_group, disposed_entity, disposal_date
+                        from {{ source('epm_staging', 'business_disposals') }}
+                        where retained_interest_method = 'equity' and toFloat64(retained_interest_pct) > 0.0
+                    )) as ancestor_retained_equity
             from ex_candidates as c
             inner join ex_ancestry as a
                 on a.consolidation_group = c.consolidation_group and a.data_area_id = c.data_area_id
@@ -217,7 +247,8 @@
                 max(own_disposal) as ended_by_own_disposal,
                 {# PR #424 re-review round 3, finding 1, over #652's narrowed window: plain max, not only causing ends,
                    so a doubt refuses (assert_exit_accounts_declared) rather than passes #}
-                max(own_link) as own_link_ended
+                max(own_link) as own_link_ended,
+                max(ancestor_retained_equity) as stepped_by_retained_equity
             from ex_end_marks
             group by consolidation_group, data_area_id, fiscal_year, fiscal_period
         ),
@@ -288,9 +319,14 @@
         left join ex_cuts as cu
             on cu.consolidation_group = c.consolidation_group and cu.data_area_id = c.data_area_id
             and cu.fiscal_year = c.fiscal_year and cu.fiscal_period = c.fiscal_period
-{%- if include_disposals %}
-{%- else %}
-        where coalesce(en.ended_by_own_disposal, 0) = 0
+        where 1 = 1
+{%- if not include_disposals %}
+          and coalesce(en.ended_by_own_disposal, 0) = 0
+{%- endif %}
+{%- if include_retained_steps %}
+          {# K2.4d: a candidate still live at F is a step to equity, an exit only when an ancestor's retained 'equity'
+             disposal caused it. join_use_nulls=0: a miss reads 0 #}
+          and (c.is_live = 0 or en.stepped_by_retained_equity = 1)
 {%- endif %}
     )
 {% endmacro %}
