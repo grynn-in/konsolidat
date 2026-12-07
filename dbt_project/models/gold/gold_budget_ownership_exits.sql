@@ -12,10 +12,14 @@
    gold_ownership_exits, an actuals table that build never makes. This model is tagged domain:scenarios and reads
    sources only, through macros/ownership_exits(include_disposals=true).
 
-   One difference from gold_ownership_exits: that model leaves out a link ended by a full Business Disposal, since
+   One difference from gold_ownership_exits: that model leaves out a link ended by a Business Disposal of E, since
    the actuals disposal journal derecognises it. The budget has no disposal journal, so those ends are kept here
    and labelled exit_kind = 'disposal'; every other exit is 'bare'. The layer posts a 'disposal' end against
    disposal_gain_loss_account.
+
+   konsol#660 B1, task T1: a Business Disposal of E that keeps a stake is a 'disposal' exit of E here too, cut on the
+   disposal date: one kept at 'equity' (E is still live, as an associate) is an event, and one kept at 'none' now
+   carries its cut (macros/ownership_exits.sql, "The budget's own disposal").
 
    konsolidat#310 K2.4d: include_retained_steps=false. The actuals take a descendant's step to equity under an
    ancestor's retained 'equity' stake as an exit; the budget does not until konsol#660 B1 decides how its exit layer

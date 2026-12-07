@@ -147,8 +147,9 @@ models:
     description: >
       konsol#552 D2 (Q2 b): the ownership exit events for the budget, tagged domain:scenarios so a
       scenarios build never reads the actuals table gold_ownership_exits (#358 F1). The columns of
-      gold_ownership_exits plus exit_kind: 'disposal' where a full Business Disposal ended the link
-      (gold_ownership_exits leaves those out; the budget has no disposal journal), 'bare' otherwise.
+      gold_ownership_exits plus exit_kind: 'disposal' where a Business Disposal of the entity ended the link
+      (gold_ownership_exits leaves those out; the budget has no disposal journal), 'bare' otherwise. A disposal
+      that keeps a stake, at 'equity' or 'none', is such an exit, cut on the disposal date (konsol#660 B1, T1).
       From ownership_exits(include_disposals=true, include_retained_steps=false): the actuals also take, as
       an exit, a descendant's step to 'equity' under an ancestor's retained 'equity' stake (konsolidat#310
       K2.4d); the budget does not, until konsol#660 B1 decides how its exit layer treats a stake kept.

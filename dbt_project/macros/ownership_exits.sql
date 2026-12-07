@@ -52,6 +52,13 @@
    kept at 'none' needs no rule: E is then not live at F and exits above. E's own disposal is not this case (its
    journal derecognises E). Actuals only (include_retained_steps): the budget (gold_budget_ownership_exits) takes no
    such row before konsol#660 B1; its exit layer would post it as a bare end. exit_kind is 'bare'.
+   The budget's own disposal (konsol#660 B1, task T1; include_disposals, so the actuals are unchanged). The budget has no
+   disposal journal, so with include_disposals=true a link of E ended by E's own Business Disposal is an exit of E,
+   exit_kind 'disposal', and that end is a causing end although a successor continues it: the stake kept, at 'none'
+   or 'equity', does not keep E consolidated. The disposal date is the cut. A stake kept at 'none' already made an
+   event (E is not live at F) but with no cut, so a mid-period sale under 'Pro-rate by days' kept the whole period's
+   P&L; one kept at 'equity' made none (E is live at F), so it is taken as a step to equity of E itself: method_before
+   'full' or 'proportional', 'equity' at F, E's own link ended by its own disposal that kept a stake at 'equity'.
    Known limits after K2.4d (konsolidat#310, to be filed): an intercompany balance between the disposed entity and E is
    no longer eliminated once both are equity-accounted, and a dividend from E to the disposed entity is counted twice
    (in the disposed entity's profit and in E's, each picked up by the equity method).
@@ -96,7 +103,9 @@
 {# konsol#552 D2 (Q2 b): include_disposals=false (the default, the actuals) leaves out an exit whose link a
    Business Disposal of E ended (a stake kept or not, konsolidat#310 K2.2). include_disposals=true keeps those rows, for the budget, which has no disposal
    journal (gold_budget_ownership_exits). The result then carries exit_kind: 'disposal' for such a row, 'bare'
-   for every other. Both variants return the column, so a reader selects columns by name.
+   for every other. Both variants return the column, so a reader selects columns by name. konsol#660 B1 (T1): with
+   include_disposals=true, E's own disposal also cuts its exit, and one that kept a stake at 'equity' is an event
+   (header, "The budget's own disposal").
    konsolidat#310 K2.4d: include_retained_steps=true (the default, the actuals) adds the step to equity under an
    ancestor's retained 'equity' stake (header). The budget passes false until konsol#660 B1. #}
 {% macro ownership_exits(include_disposals=false, include_retained_steps=true) %}
@@ -156,8 +165,9 @@
             from ex_marked
             where prev_live = 1
               and (is_live = 0
-{%- if include_retained_steps %}
-                   {# K2.4d: a step to equity; kept below only when an ancestor's retained 'equity' disposal caused it #}
+{%- if include_retained_steps or include_disposals %}
+                   {# K2.4d: a step to equity; kept below only when an ancestor's retained 'equity' disposal caused it,
+                      or (konsol#660 B1, include_disposals) E's own disposal that kept a stake at 'equity' #}
                    or (is_live = 1 and prev_method in ('full', 'proportional') and consolidation_method = 'equity')
 {%- endif %}
               )
@@ -244,6 +254,19 @@
                     )) as ancestor_retained_equity
 {%- else %}
                 toUInt8(0) as ancestor_retained_equity
+{%- endif %},
+                {# konsol#660 B1, task T1 (include_disposals, the budget only): E's own link ended by E's own Business
+                   Disposal that kept a stake at 'equity'. E steps to equity there and the budget, which has no disposal
+                   journal, exits it (header, "The budget's own disposal"). #}
+{%- if include_disposals %}
+                toUInt8(a.link_data_area_id = c.data_area_id and o.ended_by_retained = 1
+                    and (o.consolidation_group, o.data_area_id, assumeNotNull(o.end_date)) in (
+                        select consolidation_group, disposed_entity, disposal_date
+                        from {{ source('epm_staging', 'business_disposals') }}
+                        where retained_interest_method = 'equity' and toFloat64(retained_interest_pct) > 0.0
+                    )) as own_retained_equity
+{%- else %}
+                toUInt8(0) as own_retained_equity
 {%- endif %}
             from ex_candidates as c
             inner join ex_ancestry as a
@@ -291,6 +314,11 @@
             select
                 el.*,
                 toUInt8(el.ancestor_retained_equity = 1
+{%- if include_disposals %}
+                    {# konsol#660 B1, task T1: E's own disposal is the cause of its budget exit, a stake kept or not:
+                       the stake's successor ('equity' or 'none') continues the link but does not keep E consolidated #}
+                    or el.own_disposal = 1
+{%- endif %}
                     or (el.consolidation_group, el.data_area_id, el.fiscal_year, el.fiscal_period,
                          el.node_group, el.node_entity, el.link_end) not in (
                     select consolidation_group, data_area_id, fiscal_year, fiscal_period,
@@ -313,7 +341,8 @@
                 {# PR #424 re-review round 3, finding 1, over #652's narrowed window: plain max, not only causing ends,
                    so a doubt refuses (assert_exit_accounts_declared) rather than passes #}
                 max(own_link) as own_link_ended,
-                max(ancestor_retained_equity) as stepped_by_retained_equity
+                max(ancestor_retained_equity) as stepped_by_retained_equity,
+                max(own_retained_equity) as own_retained_equity
             from ex_end_marks
             group by consolidation_group, data_area_id, fiscal_year, fiscal_period
         ),
@@ -388,10 +417,11 @@
 {%- if not include_disposals %}
           and coalesce(en.ended_by_own_disposal, 0) = 0
 {%- endif %}
-{%- if include_retained_steps %}
+{%- if include_retained_steps or include_disposals %}
           {# K2.4d: a candidate still live at F is a step to equity, an exit only when an ancestor's retained 'equity'
-             disposal caused it. join_use_nulls=0: a miss reads 0 #}
-          and (c.is_live = 0 or en.stepped_by_retained_equity = 1)
+             disposal caused it, or (konsol#660 B1, include_disposals) E's own disposal that kept a stake at 'equity'.
+             join_use_nulls=0: a miss reads 0 #}
+          and (c.is_live = 0 or en.stepped_by_retained_equity = 1 or en.own_retained_equity = 1)
 {%- endif %}
     )
 {% endmacro %}
