@@ -31,13 +31,16 @@ select
 from {{ source('epm_staging', 'business_disposals') }} as bd
 where toFloat64(bd.retained_interest_pct) > 0.0
   and bd.retained_interest_method = 'none'
-  and exists (
-      select 1
-      from {{ source('epm_staging', 'ownership_periods') }} as op
-      where op.consolidation_group = bd.consolidation_group
-        and op.data_area_id = bd.disposed_entity
-        and op.consolidation_method = 'none'
-        and op.effective_date > bd.disposal_date
+  and (bd.consolidation_group, bd.disposed_entity, bd.disposal_date) in (
+      {# the groups and entities with an open 'none' period that starts after the disposal date, joined back on the
+         date below: ClickHouse 24.8 has no correlated subqueries #}
+      select bd2.consolidation_group, bd2.disposed_entity, bd2.disposal_date
+      from {{ source('epm_staging', 'business_disposals') }} as bd2
+      inner join {{ source('epm_staging', 'ownership_periods') }} as op
+          on op.consolidation_group = bd2.consolidation_group
+          and op.data_area_id = bd2.disposed_entity
+      where op.consolidation_method = 'none'
+        and op.effective_date > bd2.disposal_date
         and op.end_date >= toDate('2149-06-06')
   )
 order by business_disposal
