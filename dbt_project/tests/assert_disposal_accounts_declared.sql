@@ -66,6 +66,11 @@
 -- row, field consolidation_method (so a joint operation held below 100% shows both rows):
 --   disposal of an interest in a joint operation (consolidation_method proportional) is not implemented: end the Ownership Period instead
 -- Fixture: .joint_operation.must_flag (expects 2 rows, the holding row and this one).
+-- Likewise a disposal of an entity held at the equity method (an associate) at the disposal date, in the deal's group
+-- (konsolidat#310 K2.4c; standing rule, refuse/report principle, NOT Deepak Pai's pick): field consolidation_method,
+-- value equity. The journal reads carried_amounts(include_equity_method=false), so it would derecognise nothing and book
+-- the proceeds as gain. A 'full' subsidiary that keeps an equity stake is unaffected: its holding at the date is 'full'.
+-- Fixture: .equity_holding.must_flag.
 -- An entity with no ownership row at all is taken as held at 100%. One row per such disposal, whatever the root row
 -- declares. Fixtures: .partial_share, .held_below_100, .partly_owned_nci_blank (.must_flag); .partly_owned_full_sale passes.
 --
@@ -414,6 +419,7 @@ deals_base as (
         -- no ownership row: taken as held at 100%, so a share below 100 is still refused
         if(dh.deal = '', 100.0, dh.holding_pct) as holding_pct,
         toUInt8(dh.holding_method = 'proportional' or dj.is_joint_operation = 1) as is_joint_operation,
+        toUInt8(dh.holding_method = 'equity') as is_equity_method,
         toUInt8(ifNull(dc.has_combination, 0) = 1) as has_combination,
         ifNull(da.ancestors, '') as combination_ancestors,
         ifNull(se.events, '') as same_period_events,
@@ -505,7 +511,7 @@ checks as (
         ['root_row', 'disposal_period',
          'disposal_gain_loss_account', 'disposal_proceeds_account',
          'goodwill_account', 'fair_value_adjustment_account', 'nci_account',
-         'share_disposed_pct', 'partial_period_treatment', 'consolidation_method', 'business_combination',
+         'share_disposed_pct', 'partial_period_treatment', 'consolidation_method', 'consolidation_method', 'business_combination',
          'held_through', 'same_period_event',
          'retained_interest_method', 'retained_interest_account', 'retained_equity_descendants'] as field,
         [if(has_root = 1, 'declared', ''), if(n_periods > 0, 'declared', ''),
@@ -514,6 +520,7 @@ checks as (
          concat(toString(share_disposed_pct), ' disposed of a holding of ', toString(round(holding_pct, 4)), ', ', toString(retained_interest_pct), ' retained'),
          partial_period_treatment,
          if(is_joint_operation = 1, 'proportional', 'not proportional'),
+         if(is_equity_method = 1, 'equity', 'not equity'),
          if(has_combination = 1, 'declared', 'none in this group for the holding sold'),
          combination_ancestors,
          same_period_events,
@@ -527,6 +534,7 @@ checks as (
          is_refused,
          is_partly_owned_prorated,
          is_joint_operation,
+         is_equity_method,
          is_partly_owned_legacy,
          is_held_through,
          toUInt8(same_period_events != ''),
@@ -536,13 +544,13 @@ checks as (
         [0, 0,
          1, 1,
          1, 1, 1,
-         0, 0, 0, 0, 0, 0,
+         0, 0, 0, 0, 0, 0, 0,
          0, 1, 0] as is_account,
         -- the partly-owned / partial-disposal refusal (row J12): the value is present, the disposal is still refused
         [0, 0,
          0, 0,
          0, 0, 0,
-         1, 1, 1, 1, 1, 1,
+         1, 1, 1, 1, 1, 1, 1,
          1, 0, 1] as is_refusal
 ),
 
@@ -556,6 +564,7 @@ judged as (
         c.value as declared_value,
         multiIf(
             c.required = 0, '',
+            c.is_refusal = 1 and c.field = 'consolidation_method' and c.value = 'equity', 'disposal of an interest in an associate (consolidation_method equity) is not implemented until konsolidat#310 K2.4: the disposal journal derecognises neither the equity-method investment nor a kept stake, so the proceeds would book as pure gain. End the Ownership Period instead',
             c.is_refusal = 1 and c.field = 'consolidation_method', 'disposal of an interest in a joint operation (consolidation_method proportional) is not implemented: end the Ownership Period instead',
             c.is_refusal = 1 and c.field = 'business_combination', 'disposal of a partly owned subsidiary with no Business Combination in this group is not implemented: its opening NCI is a topside line that the disposal journal cannot derecognise yet (konsolidat#310)',
             c.is_refusal = 1 and c.field = 'held_through', concat('held through ', c.value, '''s Business Combination; a disposal of an indirectly held entity is not supported yet: the NCI at acquisition is booked on ', c.value, '''s rows, which the disposal journal does not read (konsolidat#310)'),
