@@ -402,7 +402,11 @@ jobs:
     # 8 x 60 min from 7 Dec 2026: with #310 K2's retained-disposal fixtures
     # (542), shards 2-6 of 6 took 40-57 min and shard 1 ran 84 of 91 in 60 and
     # was cancelled (run 47706048767). About 68 fixtures a shard leaves ~15 min.
-    timeout-minutes: 60
+    # 8 x 90 min from 7 Dec 2026: runner speed varies about 2x. On PR #430 the
+    # shards took 17-35 min, but on 7 Dec shard 5 of run 47764578130 ran 68
+    # fixtures in 59 min (~50 s each) and was cancelled at 60. The limit now
+    # covers a slow runner; more shards would not, since each is the same size.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
