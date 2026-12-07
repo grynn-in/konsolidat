@@ -15,6 +15,11 @@
    (epm_staging.budget_cycles holds submitted Cycles only; any scenario; the same year test as
    assert_budget_rows_after_exit_named). Any group, any budget_exit_treatment.
 
+   konsol#660 B1, task T6: a step a Business Disposal backs is not named. E's own retained 'equity' disposal, or a
+   descendant stepping under an ancestor's retained 'equity' disposal, is a budget exit event (T1, T2): the row exists in
+   gold_budget_ownership_exits at the step's period, and the budget exit layer posts it. A plain method change with no
+   disposal still warns. Fixture .disposal_backed.sql (passes).
+
    Out of scope for step 1; follow-up: konsol#660.
 
    The step is read on the dense declared_periods() spine from the ownership sources, so it is named in its true period
@@ -77,8 +82,8 @@ select
     concat(
         'group ', consolidation_group, ', entity ', data_area_id, ', FY', toString(fiscal_year), ' P',
         toString(fiscal_period), ': ownership method steps from ', prev_method, ' to equity inside a year with an approved ',
-        'Budget Cycle. The budget does not derecognise what it carried for the entity (balance sheet, CTA, NCI) and ',
-        'nothing is posted; follow-up konsol#660.'
+        'Budget Cycle, and no Business Disposal backs the step. The budget does not derecognise what it carried for the ',
+        'entity (balance sheet, CTA, NCI) and nothing is posted; follow-up konsol#660.'
     ) as message
 from ordered
 where has_complete_chain = 1
@@ -86,4 +91,8 @@ where has_complete_chain = 1
   and consolidation_method = 'equity'
   and prev_method in ('full', 'proportional')
   and fiscal_year in (select fiscal_year from cycle_years)
+  and (consolidation_group, data_area_id, fiscal_year, fiscal_period) not in (
+      select consolidation_group, data_area_id, toUInt16(out_fiscal_year), toUInt16(out_fiscal_period)
+      from {{ ref('gold_budget_ownership_exits') }}
+  )
 order by consolidation_group, data_area_id, fiscal_year, fiscal_period
