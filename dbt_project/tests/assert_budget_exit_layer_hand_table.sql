@@ -16,10 +16,12 @@
 --     ZZKP/ZZKL 'equity' on 15 Mar, Pro-rate by days (A2, f = 16/31): ZZ4000 +51.61 | ZZ1000 -1,000 | ZZ3600 +360 |
 --       ZZ4970 +588.39.
 --     ZZKN/ZZKU (GBP, unrated) and ZZKB/ZZKX (blank retained_interest_account): no line at all (`absent`).
+--   .retained_equity_later_exit: ZZKV/ZZKD as A in P3; its 'equity' successor ends 30 Apr (D): P4 ZZ3600 -360 |
+--     ZZ4960 +360.
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
 -- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only groups and entities present in the expected table are judged,
--- and each fixture's expected rows apply only where its gate entity exists (ZZXD, ZZKA), so other fixtures are
+-- and each fixture's expected rows apply only where its gate entity exists (ZZXD, ZZKA, ZZKD), so other fixtures are
 -- unaffected. A (group, entity) in `absent` must have no ownership_exit line: every line of it is an extra row.
 {{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
@@ -59,6 +61,19 @@ with expected as (
         union all select 'ZZKP', 'ZZKL', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 588.387097
     )
     where 'ZZKA' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
+
+    union all
+
+    select * from (
+        select 'ZZKV' as consolidation_group, 'ZZKD' as data_area_id, toUInt16(2026) as fiscal_year, toUInt16(3) as fiscal_period,
+               'ZZ1000' as main_account, 'ZZ_PLAN_2026' as scenario_id, 'ZZ-CY-X1' as cycle, 'base' as layer,
+               toFloat64(-1000) as amount
+        union all select 'ZZKV', 'ZZKD', 2026, 3, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+        union all select 'ZZKV', 'ZZKD', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 640
+        union all select 'ZZKV', 'ZZKD', 2026, 4, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', -360
+        union all select 'ZZKV', 'ZZKD', 2026, 4, 'ZZ4960', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+    )
+    where 'ZZKD' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
 ),
 
 {# (group, entity) pairs that must post no ownership_exit line (konsol#660 B1 T3: an unrated or unaccounted stake) #}
