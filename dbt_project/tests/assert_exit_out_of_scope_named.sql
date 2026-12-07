@@ -8,7 +8,8 @@
     posted; a partial disposal or a retained interest is konsol#310.
 
       (a) step to equity: full or proportional in the previous declared period, equity now. The link continues, so
-          the entity is still live and is no exit; its line-consolidated balances are not derecognised.
+          the entity is still live and, as a rule, no exit; its line-consolidated balances are not derecognised.
+          The one step that IS an exit (konsolidat#310 K2.4d) is below.
           Not reported for the disposed entity itself when a Business Disposal of it in this group that keeps a stake
           (retained_interest_pct > 0) falls in the previous period or this one (konsolidat#310 K2.3 review finding 3):
           its disposal journal derecognised it and booked the stake kept (line 106), so the step to equity is the
