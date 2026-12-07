@@ -1,8 +1,11 @@
--- gate: build gold_ownership_exits gold_entity_ownership gold_consolidated_trial_balance gold_acquisition_adjustments gold_business_combination_journal gold_business_disposal_journal gold_consolidation_adjustments gold_equity_method_associates gold_fx_revaluation gold_goodwill_amortisation_journal gold_ic_reconciliation gold_ic_eliminations gold_nci_attribution_journal gold_ownership_exit_journal gold_ic_side_slices gold_fully_consolidated_tb assert_disposal_hand_table assert_disposal_journal_balances assert_disposal_gain_loss_exists assert_exit_out_of_scope_named
+-- gate: build gold_ownership_exits gold_entity_ownership gold_consolidated_trial_balance gold_acquisition_adjustments gold_business_combination_journal gold_business_disposal_journal gold_consolidation_adjustments gold_equity_method_associates gold_fx_revaluation gold_goodwill_amortisation_journal gold_ic_reconciliation gold_ic_eliminations gold_nci_attribution_journal gold_ownership_exit_journal gold_ic_side_slices gold_fully_consolidated_tb assert_disposal_hand_table assert_disposal_journal_balances assert_disposal_gain_loss_exists assert_exit_out_of_scope_named assert_exit_accounts_declared assert_exit_derecognises_carried assert_end_to_end_bs_balances
 -- gate: expect assert_disposal_hand_table pass
 -- gate: expect assert_disposal_journal_balances pass
 -- gate: expect assert_disposal_gain_loss_exists pass
 -- gate: expect assert_exit_out_of_scope_named pass
+-- gate: expect assert_exit_accounts_declared pass
+-- gate: expect assert_exit_derecognises_carried pass
+-- gate: expect assert_end_to_end_bs_balances pass
 -- konsolidat#310 K2.3 (Q3 B; decided 5 Dec 2026 by Deepak Pai on konsolidat#310): fixture A, a wholly owned
 -- subsidiary sold in part with a stake kept. The disposal journal books the stake the group keeps (line 106) at its
 -- fair value on the root's retained_interest_account, for 'equity' and 'none' alike, and derecognises the whole
@@ -19,6 +22,11 @@
 --   line 106 Dr ZZ3600 360                            the stake kept, at fair value (IFRS 10.B98(b)(iii))
 --   line 111 Dr ZZ1000 840                            proceeds
 --   line 199 Cr ZZ4950 250                            gain = 840 + 360 - 1,000 + 50
+-- K2.3 review finding 5: a P3 (P+1) trial balance (ZZ1100 +80 | ZZ4000 -80 EUR, P3 rates 1.25) proves the period after
+-- the sale: ZZRA posts no layer-1 row in P3, the exit tests and assert_end_to_end_bs_balances pass, and the equity
+-- method books the 30% share, EQ_INVEST +30 | EQ_INCOME -30. The stake is then carried on two accounts, 360 on ZZ3600
+-- and 30 on EQ_INVEST; bringing them together is K2.4's work, not a defect here.
+-- K2.3 review finding 3: assert_exit_out_of_scope_named passes (it warned 'step to equity' for ZZRA before the fix).
 -- On the base (retained-310-k2c) the journal posted nothing for a disposal that keeps a stake: every expected line
 -- flagged, and assert_disposal_gain_loss_exists named the disposal.
 -- Inputs named so they exist (empty): epm_staging.consolidation_adjustments, epm_staging.ic_balances,
@@ -130,7 +138,9 @@ VALUES
   ('USD', 'EUR', 2026, 1, 'Closing', 1.20, 'ZZ-GER-2026-01', 'ZZACT'),
   ('USD', 'EUR', 2026, 1, 'Average', 1.20, 'ZZ-GER-2026-01', 'ZZACT'),
   ('USD', 'EUR', 2026, 2, 'Closing', 1.25, 'ZZ-GER-2026-02', 'ZZACT'),
-  ('USD', 'EUR', 2026, 2, 'Average', 1.00, 'ZZ-GER-2026-02', 'ZZACT');
+  ('USD', 'EUR', 2026, 2, 'Average', 1.00, 'ZZ-GER-2026-02', 'ZZACT'),
+  ('USD', 'EUR', 2026, 3, 'Closing', 1.25, 'ZZ-GER-2026-03', 'ZZACT'),
+  ('USD', 'EUR', 2026, 3, 'Average', 1.25, 'ZZ-GER-2026-03', 'ZZACT');
 INSERT INTO epm_gold.gold_trial_balance_by_partner
   (data_area_id, fiscal_year, fiscal_period, main_account, account_name, account_type_name, is_balance_sheet, is_pnl, partner_data_area_id, period_debit, period_credit, period_net_amount, transaction_count)
 VALUES
@@ -139,7 +149,9 @@ VALUES
   ('ZZRA', 2026, 1, 'ZZ3000', 'ZZ share capital', 'Equity', 1, 0, '', 0, 100, -100, 1),
   ('ZZRA', 2026, 1, 'ZZ3100', 'ZZ retained earnings', 'Equity', 1, 0, '', 0, 650, -650, 1),
   ('ZZRA', 2026, 2, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, '', 50, 0, 50, 1),
-  ('ZZRA', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, '', 0, 50, -50, 1);
+  ('ZZRA', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, '', 0, 50, -50, 1),
+  ('ZZRA', 2026, 3, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, '', 80, 0, 80, 1),
+  ('ZZRA', 2026, 3, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, '', 0, 80, -80, 1);
 INSERT INTO epm_gold.gold_trial_balance
   (data_area_id, fiscal_year, fiscal_period, main_account, account_name, account_type_name, is_balance_sheet, is_pnl, period_debit, period_credit, period_net_amount, transaction_count)
 VALUES
@@ -148,7 +160,9 @@ VALUES
   ('ZZRA', 2026, 1, 'ZZ3000', 'ZZ share capital', 'Equity', 1, 0, 0, 100, -100, 1),
   ('ZZRA', 2026, 1, 'ZZ3100', 'ZZ retained earnings', 'Equity', 1, 0, 0, 650, -650, 1),
   ('ZZRA', 2026, 2, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 50, 0, 50, 1),
-  ('ZZRA', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 0, 50, -50, 1);
+  ('ZZRA', 2026, 2, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 0, 50, -50, 1),
+  ('ZZRA', 2026, 3, 'ZZ1100', 'ZZ receivables', 'Asset', 1, 0, 80, 0, 80, 1),
+  ('ZZRA', 2026, 3, 'ZZ4000', 'ZZ revenue', 'Revenue', 0, 1, 0, 80, -80, 1);
 INSERT INTO epm_staging.business_combinations
   (name, consolidation_group, acquired_entity, acquisition_date, share_acquired_pct, consideration_currency, total_consideration, net_assets_acquired, fair_value_adjustments, goodwill, bargain_purchase_gain, nci_at_acquisition, ownership_period, nci_measurement)
 VALUES

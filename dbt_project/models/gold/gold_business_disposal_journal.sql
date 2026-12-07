@@ -9,7 +9,7 @@
 {# konsolidat#198 (design §5): the disposal journal, posted from the deal
    documents konsol submits (epm_staging.business_disposals and its proceeds
    lines; submit = approval, so every row here is a submitted disposal). One
-   journal per full disposal, `journal_id = DSP-<group>-<entity>-
+   journal per disposal (a stake kept or not), `journal_id = DSP-<group>-<entity>-
    <disposal_date>`, in group currency, posted once in the disposal period,
    and balanced by construction: the gain or loss is the counterpart of every
    other line. assert_disposal_journal_balances proves it per journal
@@ -160,7 +160,9 @@
    tuple, never by date.
 
      (105) post_disposal_pnl  the group's declared partial_period_treatment
-                        'Pro-rate by days' (the root row), a full disposal
+                        'Pro-rate by days' (the root row), a disposal (a
+                        stake kept or not, konsolidat#310 K2.3; fixture
+                        assert_disposal_hand_table.retained_pro_rate)
                         dated before its period's end_date: for every P&L
                         account of the entity in the disposal period, a line
                         of -(its group_amount) x the share of the period
