@@ -8,7 +8,9 @@
    other Ownership Period on the same node of that chain picks up the next day (effective_date <= ended_on + 1 and
    end_date > ended_on). An end that a successor Ownership Period or an owner-to-owner transfer continues does not
    take e out of the group, so it is not here; a method change or a lapsed declaration ends no link and is not here
-   either. A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
+   either. One exception (konsolidat#310 K2.4 review, finding 1): the end of a node above e on the date of that node's
+   Business Disposal that kept a stake at 'equity' is kept although the stake's successor continues it, because e steps
+   to equity there and that step is its exit (K2.4d). A caller keeps the ends in the exit's window, takes the earliest on each path (the first end breaks a path)
    and the latest of those across paths (e leaves when its last path breaks): exit_cuts_from_sources() below.
 
    A macro returning a subquery, as declared_periods() is: used as `from {{ exit_cause_ends_from_sources() }} as ce`. #}
@@ -39,6 +41,15 @@
         where (g, e, node_group, node_entity, row_to) not in (
             select g, e, node_group, node_entity, row_to from continued_ends
         )
+           {# konsolidat#310 K2.4 review, finding 1: a node above e whose Ownership Period ended on the date of a Business
+              Disposal of that node in its group that kept a stake at 'equity'. The stake's successor continues the
+              link, but e steps to equity there (K2.4d), so that end cuts e's exit #}
+           or (node_entity != e
+               and (node_group, node_entity, row_to) in (
+                   select consolidation_group, disposed_entity, disposal_date
+                   from {{ source('epm_staging', 'business_disposals') }}
+                   where retained_interest_method = 'equity' and toFloat64(retained_interest_pct) > 0.0
+               ))
     )
 {% endmacro %}
 

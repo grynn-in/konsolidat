@@ -74,6 +74,9 @@
    chain picks up the next day: an end that a successor or an owner-to-owner transfer continues did not take E out.
    cut_date is the earliest causing end on each path (consolidation_ancestry.path_id; the first end breaks a path),
    then the latest of those across paths (E leaves when its last path breaks; re-review, finding 2).
+   An ancestor's end by its Business Disposal that kept a stake at 'equity' is a causing end although the stake's
+   successor picks it up (konsolidat#310 K2.4 review, finding 1): the step to equity it causes is the exit, so its
+   disposal date is the cut, and a mid-period sale under 'Pro-rate by days' posts line 106 for the descendant.
    NULL where no link end caused the exit (a method change, a lapsed declaration): the exit is then at a period end,
    so there is no mid-period cut, no line 106 (gold_ownership_exit_journal) or 105 (gold_fully_consolidated_budget)
    and no ERROR (assert_partial_period_treatment_declared, assert_budget_exit_treatment_declared rule 3). end_date
@@ -222,11 +225,15 @@
               and coalesce(o2.end_date, toDate('2149-06-06')) > e.link_end
         ),
 
-        {# each ended row, marked whether its end caused the exit (no other row on the node continues it) #}
+        {# each ended row, marked whether its end caused the exit (no other row on the node continues it).
+           konsolidat#310 K2.4 review, finding 1: an ancestor's end by a Business Disposal that kept a stake at 'equity'
+           (ancestor_retained_equity) causes it although the stake's successor continues the link: E steps to equity
+           there (K2.4d), so the disposal date is the cut and a 'Pro-rate by days' root gets its line 106. #}
         ex_end_marks as (
             select
                 el.*,
-                toUInt8((el.consolidation_group, el.data_area_id, el.fiscal_year, el.fiscal_period,
+                toUInt8(el.ancestor_retained_equity = 1
+                    or (el.consolidation_group, el.data_area_id, el.fiscal_year, el.fiscal_period,
                          el.node_group, el.node_entity, el.link_end) not in (
                     select consolidation_group, data_area_id, fiscal_year, fiscal_period,
                            node_group, node_entity, link_end
