@@ -36,6 +36,8 @@
 --   .retained_none (ZZRA, method 'none'): the same lines on the same account.
 --   .retained_partly_owned (ZZRC, fixture C): 70% held, NCI 300, 40% sold for 480, 30% kept at 288 EUR x 1.25 = 360.
 --     Line 0 -1,250 | +250, 103 CTA +35, 104 ZZ3400 +300, 106 ZZ3600 +360, 111 ZZ1000 +480, 199 ZZ4950 -175.
+--   .retained_pro_rate (ZZRP, review finding 4): fixture A under 'Pro-rate by days', sold on 2026-02-14 (14 of 28 days
+--     after it): as .retained_equity plus line 105 ZZ4000 +25 (half of P2's revenue of -50), and 199 ZZ4950 -275.
 --   Sign convention as fixture B: Dr positive, a gain is a negative line 199. On the base every line of the three
 --   flagged: the journal posted nothing for a disposal that keeps a stake.
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
@@ -168,6 +170,23 @@ with expected as (
         union all select 'ZZRG', 'ZZRC', 2026, 2, 199, 'ZZ4950', -175
     )
     where 'ZZRC' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
+
+    union all
+
+    -- retained_pro_rate (ZZRP, fixture A under 'Pro-rate by days', sold 2026-02-14): line 105 takes back the half of
+    -- P2's revenue earned after the disposal date, and line 199 absorbs it
+    select * from (
+        select 'ZZRG' as consolidation_group, 'ZZRP' as data_area_id, toUInt16(2026) as fiscal_year,
+               toUInt16(2) as fiscal_period, toUInt16(0) as line_no, 'ZZ1100' as main_account,
+               toFloat64(-1250) as amount
+        union all select 'ZZRG', 'ZZRP', 2026, 2, 0, 'ZZ2100', 250
+        union all select 'ZZRG', 'ZZRP', 2026, 2, 103, 'CTA', 50
+        union all select 'ZZRG', 'ZZRP', 2026, 2, 105, 'ZZ4000', 25
+        union all select 'ZZRG', 'ZZRP', 2026, 2, 106, 'ZZ3600', 360
+        union all select 'ZZRG', 'ZZRP', 2026, 2, 111, 'ZZ1000', 840
+        union all select 'ZZRG', 'ZZRP', 2026, 2, 199, 'ZZ4950', -275
+    )
+    where 'ZZRP' in (select disposed_entity from {{ source('epm_staging', 'business_disposals') }})
 
 ),
 
