@@ -4,7 +4,7 @@
 -- each line to a hand value, by (group, entity, year, period, account, scenario, cycle, layer, amount).
 -- Severity ERROR: a wrong exit line is a wrong consolidated budget.
 -- Fixture: test_fixtures/assert_budget_exit_layer_hand_table.sql (must pass), .must_flag.sql (flags 2),
--- .retained_equity.sql and .retained_equity_later_exit.sql (must pass).
+-- .retained_equity.sql, .retained_equity_later_exit.sql, .multi_layer.sql and .no_budget_rows.sql (must pass).
 --   ZZXE, a bare exit in FY2026 P3: ZZ1000 -1,750 | ZZ2000 +125 | UNBALANCED -120 | CTA +124.60 | ZZ3500 +523.50 |
 --     ZZ4960 +1,096.90 (hand values: header of assert_budget_exit_derecognises_carried).
 --   ZZXD, a disposal exit in FY2026 P2 (full Business Disposal dated 2026-02-28): ZZ1000 -360 | CTA +25 |
@@ -19,10 +19,16 @@
 --     ZZKN/ZZKU (GBP, unrated) and ZZKB/ZZKX (blank retained_interest_account): no line at all (`absent`).
 --   .retained_equity_later_exit: ZZKV/ZZKD as A in P3; its 'equity' successor ends 30 Apr (D): P4 ZZ3600 -360 |
 --     ZZ4960 +360.
+-- konsol#660 B1 review (standing rule, 7 Dec 2026, not the product owner's pick): line 106 books once per (scenario,
+-- cycle), in one layer ('base' when E has carried rows there, else the first of challenge, management, board, then by
+-- name; 'base' when none), and in every approved Cycle of the exit's year, rows or not:
+--   .multi_layer: ZZRN/ZZRA as A in base, plus a challenge reclass of 50 (ZZ1000 -> ZZ1100) in P2. P3 base: ZZ1000
+--     -1,000 | ZZ3600 +360 | ZZ4970 +640; P3 challenge: ZZ1000 +50 | ZZ1100 -50; P4 base: ZZ3600 -360 | ZZ4960 +360.
+--   .no_budget_rows: ZZRN/ZZRB as A with no budget rows: P3 base ZZ3600 +360 | ZZ4970 -360; ZZRC (not disposed) `absent`.
 -- Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a
 -- missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a
 -- wrong amount. No EXCEPT (konsolidat#361). Only groups and entities present in the expected table are judged,
--- and each fixture's expected rows apply only where its gate entity exists (ZZXD, ZZKA, ZZKD), so other fixtures are
+-- and each fixture's expected rows apply only where its gate entity exists (ZZXD, ZZKA, ZZKD, ZZRA, ZZRB), so other fixtures are
 -- unaffected. A (group, entity) in `absent` must have no ownership_exit line: every line of it is an extra row.
 {{ config(severity='error', enabled=var('fixture_tests', false)) }}
 
@@ -75,6 +81,31 @@ with expected as (
         union all select 'ZZKV', 'ZZKD', 2026, 4, 'ZZ4960', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
     )
     where 'ZZKD' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
+
+    union all
+
+    select * from (
+        select 'ZZRN' as consolidation_group, 'ZZRA' as data_area_id, toUInt16(2026) as fiscal_year, toUInt16(3) as fiscal_period,
+               'ZZ1000' as main_account, 'ZZ_PLAN_2026' as scenario_id, 'ZZ-CY-X1' as cycle, 'base' as layer,
+               toFloat64(-1000) as amount
+        union all select 'ZZRN', 'ZZRA', 2026, 3, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+        union all select 'ZZRN', 'ZZRA', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 640
+        union all select 'ZZRN', 'ZZRA', 2026, 3, 'ZZ1000', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'challenge', 50
+        union all select 'ZZRN', 'ZZRA', 2026, 3, 'ZZ1100', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'challenge', -50
+        union all select 'ZZRN', 'ZZRA', 2026, 4, 'ZZ3600', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', -360
+        union all select 'ZZRN', 'ZZRA', 2026, 4, 'ZZ4960', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', 360
+    )
+    where 'ZZRA' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
+
+    union all
+
+    select * from (
+        select 'ZZRN' as consolidation_group, 'ZZRB' as data_area_id, toUInt16(2026) as fiscal_year, toUInt16(3) as fiscal_period,
+               'ZZ3600' as main_account, 'ZZ_PLAN_2026' as scenario_id, 'ZZ-CY-X1' as cycle, 'base' as layer,
+               toFloat64(360) as amount
+        union all select 'ZZRN', 'ZZRB', 2026, 3, 'ZZ4970', 'ZZ_PLAN_2026', 'ZZ-CY-X1', 'base', -360
+    )
+    where 'ZZRB' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
 ),
 
 {# (group, entity) pairs that must post no ownership_exit line (konsol#660 B1 T3: an unrated or unaccounted stake) #}
@@ -84,6 +115,12 @@ absent as (
         union all select 'ZZKB', 'ZZKX'
     )
     where 'ZZKA' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
+
+    union all
+
+    {# .no_budget_rows: ZZRC is never disposed #}
+    select 'ZZRN' as consolidation_group, 'ZZRC' as data_area_id
+    where 'ZZRB' in (select data_area_id from {{ source('epm_staging', 'ownership_periods') }})
 ),
 
 actual as (
