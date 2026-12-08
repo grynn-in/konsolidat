@@ -1,9 +1,12 @@
--- gate: expect assert_budget_rows_after_exit_named flag 1 reason=held_at_equity
--- konsol#660 B1, task T7. An entity that a Business Disposal moved to 'equity' (a stake kept) is not consolidated after the step: its
--- budget rows there are dropped. They are named with their own reason, 'held at equity', not 'rows entered after the exit'.
+-- gate: expect assert_budget_rows_after_exit_named pass
+-- konsol#660 B1, task T7, then konsol#660 B2, task T5 (HMD konsol#660 comment 7500860723; standing rule, 8 Dec 2026, NOT
+-- the product owner's pick). An entity that a Business Disposal moved to 'equity' (a stake kept) is no longer dropped after
+-- the step: the budget picks it up by the equity method (gold_budget_equity_method, read by gold_fully_consolidated_budget
+-- as 'equity_method'), so its rows there are not lost and nothing is named. Was .must_flag (flag 1, reason held_at_equity)
+-- under B1, which had no budget pick-up.
 -- Test mode, seeded straight into the tables the test reads (see assert_budget_rows_after_exit_named.must_flag.sql). Only Cycle: FY2026.
 --   ZZH  Follow ownership; ZZH1 full P1-P3, held at 'equity' P4-P6 (exit row P3, out P4, exit_kind 'disposal'); non-zero budget in P2, P5, P6
---        -> 1 row (P5, P6 lost), reason held_at_equity, and the message says no budget pick-up until konsol#660 B2.
+--        -> no row: P5 and P6 are live at 'equity'.
 ALTER TABLE epm_gold.consolidation_groups ADD COLUMN IF NOT EXISTS budget_exit_treatment String DEFAULT '';
 INSERT INTO epm_staging.budget_cycles
   (name, scenario_id, fiscal_year, rate_set, as_of_date, horizon_periods)
