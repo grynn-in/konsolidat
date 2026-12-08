@@ -1,5 +1,6 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
 -- gate: expect assert_budget_exit_treatment_declared flag 1
+-- epm_gold.gold_budget_equity_method is named so the gate creates it, empty: no associate pick-up (konsol#660 B2).
 -- konsol#660 B1, task T4 (standing rule, not the product owner's pick). A Business Disposal that keeps a stake needs
 -- the root's retained_interest_account for budget line 106; blank, the exit posts nothing, and this ERROR names it.
 -- Flagged (1): ZZKB (retained_interest_account blank), ZZKX sold 70% on 31 Mar keeping 30% at 'equity'.

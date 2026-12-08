@@ -1,5 +1,6 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
 -- gate: expect assert_budget_exit_treatment_declared pass
+-- epm_gold.gold_budget_equity_method is named so the gate creates it, empty: no associate pick-up (konsol#660 B2).
 -- konsol#552 step 1 (decision: Deepak Pai, 18 Nov 2026 C). Companion: every root with an exit in the approved Cycle's year declares Follow ownership, the account its exit kind needs and, for a mid-period exit, a partial_period_treatment.
 -- Calendar-month FY2026 and FY2027; the only Cycle is FY2026.
 ALTER TABLE epm_staging.consolidation_ancestry ADD COLUMN IF NOT EXISTS path_id String, ADD COLUMN IF NOT EXISTS link_owner_group String, ADD COLUMN IF NOT EXISTS link_owner_data_area_id String;

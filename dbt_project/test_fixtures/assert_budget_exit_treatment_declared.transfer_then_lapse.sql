@@ -1,5 +1,6 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
 -- gate: expect assert_budget_exit_treatment_declared pass
+-- epm_gold.gold_budget_equity_method is named so the gate creates it, empty: no associate pick-up (konsol#660 B2).
 -- konsolidat#652 review, finding 1: rule 3 (a mid-period exit needs a partial_period_treatment) reads the end that caused
 -- the exit. An exit that no link end caused is not mid-period: the root ZZT declares Follow ownership and an exit account,
 -- leaves partial_period_treatment blank, and is not flagged.

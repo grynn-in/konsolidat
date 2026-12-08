@@ -1,8 +1,14 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
--- gate: expect assert_budget_exit_treatment_declared pass
--- konsol#552 step 1 (finding 1, review fix). An equity-method associate leaves the group mid-period inside the approved Cycle's year and its root declares nothing (budget_exit_treatment blank, no accounts, no partial_period_treatment). The budget exit layer posts only for method_before full or proportional, so no declaration is needed: the test must pass.
+-- gate: expect assert_budget_exit_treatment_declared flag 2
+-- konsol#660 B2 review, finding 1 (standing rule, 8 Dec 2026, NOT the product owner's pick). Since B2 an associate held
+-- at equity carries EQ_INVEST in the budget (epm_gold.gold_budget_equity_method, seeded below), and its 'equity' exit
+-- reverses it in gold_fully_consolidated_budget only under 'Follow ownership' with the exit kind's account. Undeclared,
+-- the reversal does not post and EQ_INVEST stays on the balance sheet: the exit is judged like any other.
 -- Calendar-month FY2026 and FY2027; the only Cycle is FY2026.
--- Calendar-month FY2026 and FY2027; the only Cycle is FY2026.
+-- Flagged (2): ZZQ (ZZQ1 30% equity from 2020, ends 2026-03-15; EQ_INVEST P1-P2; nothing declared: rule 1);
+--   ZZR (ZZR1 25% equity, ends 2026-03-31; EQ_INVEST P1 and P3; Follow ownership, exit_gain_loss_account blank: rule 2).
+-- Rule 3 (mid-period) is not judged for an 'equity' exit: the budget cuts no equity P&L.
+-- Red before the fix: an 'equity' exit was judged only after an earlier stake kept at 'equity', so 0 rows.
 ALTER TABLE epm_staging.consolidation_ancestry ADD COLUMN IF NOT EXISTS path_id String, ADD COLUMN IF NOT EXISTS link_owner_group String, ADD COLUMN IF NOT EXISTS link_owner_data_area_id String;
 ALTER TABLE epm_staging.ownership_periods ADD COLUMN IF NOT EXISTS owner_group String, ADD COLUMN IF NOT EXISTS owner_data_area_id String, MODIFY ORDER BY (consolidation_group, data_area_id, effective_date, owner_group, owner_data_area_id);
 CREATE TABLE IF NOT EXISTS epm_staging.consolidation_method_declarations (consolidation_group String, data_area_id String, consolidation_method String, effective_date Date, end_date Date DEFAULT '9999-12-31', reason String, updated_at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (consolidation_group, data_area_id, effective_date);
@@ -48,12 +54,27 @@ VALUES
 INSERT INTO epm_gold.consolidation_groups
   (consolidation_group, data_area_id, entity_name, reporting_currency, partial_period_treatment, exit_gain_loss_account, disposal_gain_loss_account, budget_exit_treatment)
 VALUES
-  ('ZZQ', '', 'ZZ ZZQ', 'USD', '', '', '', '');
+  ('ZZQ', '', 'ZZ ZZQ', 'USD', '', '', '', ''),
+  ('ZZR', '', 'ZZ ZZR', 'USD', '', '', 'ZZ4970', 'Follow ownership');
 INSERT INTO epm_staging.consolidation_ancestry
   (consolidation_group, data_area_id, link_group, link_data_area_id, link_depth, depth, path, path_id, link_owner_group, link_owner_data_area_id)
 VALUES
-  ('ZZQ', 'ZZQ1', 'ZZQ', 'ZZQ1', 1, 1, 'ZZQ/ZZQ1', 'ZZQ/ZZQ1', 'ZZQ', '');
+  ('ZZQ', 'ZZQ1', 'ZZQ', 'ZZQ1', 1, 1, 'ZZQ/ZZQ1', 'ZZQ/ZZQ1', 'ZZQ', ''),
+  ('ZZR', 'ZZR1', 'ZZR', 'ZZR1', 1, 1, 'ZZR/ZZR1', 'ZZR/ZZR1', 'ZZR', '');
 INSERT INTO epm_staging.ownership_periods
   (consolidation_group, data_area_id, effective_date, end_date, ownership_pct, consolidation_method, owner_group, owner_data_area_id, is_disposal, disposal_date)
 VALUES
-  ('ZZQ', 'ZZQ1', '2020-01-01', '2026-03-15', 30, 'equity', 'ZZQ', '', 0, '9999-12-31');
+  ('ZZQ', 'ZZQ1', '2020-01-01', '2026-03-15', 30, 'equity', 'ZZQ', '', 0, '9999-12-31'),
+  ('ZZR', 'ZZR1', '2020-01-01', '2026-03-31', 25, 'equity', 'ZZR', '', 0, '9999-12-31');
+-- The budget's pick-up, as gold_budget_equity_method builds it (EQ_INVEST is a debit for a profit).
+INSERT INTO epm_gold.gold_budget_equity_method
+  (consolidation_group, scenario_id, cycle, layer, data_area_id, fiscal_year, fiscal_period, main_account, reporting_currency, amount, adjustment_type)
+VALUES
+  ('ZZQ', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZQ1', 2026, 1, 'EQ_INCOME', 'USD', -30, 'equity_method'),
+  ('ZZQ', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZQ1', 2026, 1, 'EQ_INVEST', 'USD', 30, 'equity_method'),
+  ('ZZQ', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZQ1', 2026, 2, 'EQ_INCOME', 'USD', -30, 'equity_method'),
+  ('ZZQ', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZQ1', 2026, 2, 'EQ_INVEST', 'USD', 30, 'equity_method'),
+  ('ZZR', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZR1', 2026, 1, 'EQ_INCOME', 'USD', -25, 'equity_method'),
+  ('ZZR', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZR1', 2026, 1, 'EQ_INVEST', 'USD', 25, 'equity_method'),
+  ('ZZR', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZR1', 2026, 3, 'EQ_INCOME', 'USD', -25, 'equity_method'),
+  ('ZZR', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZR1', 2026, 3, 'EQ_INVEST', 'USD', 25, 'equity_method');

@@ -1,5 +1,6 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
 -- gate: expect assert_budget_exit_treatment_declared flag 1
+-- epm_gold.gold_budget_equity_method is named so the gate creates it, empty: no associate pick-up (konsol#660 B2).
 -- konsolidat#652 re-review, finding 1, budget twin: rule 3 (a mid-period exit needs a partial_period_treatment).
 -- The graph (konsol#117): group ZZT holds the sub-group ZZTA 100% (full), and ZZTA holds ZZTD 100% (full), one path.
 -- ZZTA sells ZZTD outside the group: ZZTD's link ends 2026-03-10 and nothing picks it up. ZZTA's own link to ZZT ends
