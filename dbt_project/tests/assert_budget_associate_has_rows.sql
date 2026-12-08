@@ -32,7 +32,8 @@
    Fixtures: test_fixtures/assert_budget_associate_has_rows.must_flag.sql (flags 1, associate=ZZAS2: no rows at all,
    named by the actuals), .bs_only.must_flag.sql (associate=ZZBS: balance-sheet rows only),
    .budget_ownership_only.must_flag.sql (associate=ZZBO: an associate only the budget ownership sees, P&L netting to
-   0), .b1_stake.must_flag.sql (basis=b1_equity_stake) and .clean.sql.
+   0), .b1_stake.must_flag.sql (basis=b1_equity_stake), .below_posting_floor.must_flag.sql (associate=ZZFL: a
+   25% share of -0.03, at or below the 0.01 posting floor) and .clean.sql.
    IN with a tuple, never a LEFT JOIN null test (join_use_nulls=0); no correlated subquery (ClickHouse 24.8). #}
 with cycles as (
     select
@@ -176,10 +177,10 @@ select
     c.fiscal_year as fiscal_year,
     h.associate as associate,
     h.basis as basis,
-    'no equity pick-up: no net P&L in its own budget rows (konsol#660 B2)' as reason,
+    'no equity pick-up: no net P&L in its own budget rows, or a share at or below the posting floor (konsol#660 B2)' as reason,
     concat(
         'group ', h.consolidation_group, ', associate ', h.associate, ', cycle ', h.cycle, ', FY', toString(c.fiscal_year),
-        ' (', h.basis, '): no equity pick-up: no net P&L in its own budget rows (konsol#660 B2).'
+        ' (', h.basis, '): no equity pick-up: no net P&L in its own budget rows, or a share at or below the posting floor (konsol#660 B2).'
     ) as message
 from held as h
 inner join cycles as c on c.cycle = h.cycle
