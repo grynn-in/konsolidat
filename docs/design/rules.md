@@ -13,10 +13,10 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **275** |
+| assertions | **276** |
 | carrying their reasoning | 248 |
-| citing the issue that caused them | 249 |
-| severity `warn` (reports, does not stop a build) | 39 |
+| citing the issue that caused them | 250 |
+| severity `warn` (reports, does not stop a build) | 40 |
 | severity `error` (stops the build, and its children) | 236 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
@@ -32,7 +32,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Equity method](#equity-method) — 6
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 14
-- [Budget, forecast and variance](#budget-forecast-and-variance) — 61
+- [Budget, forecast and variance](#budget-forecast-and-variance) — 62
 - [The chart of accounts](#the-chart-of-accounts) — 9
 - [Calendar and periods](#calendar-and-periods) — 7
 - [Platform and data integrity](#platform-and-data-integrity) — 28
@@ -1201,6 +1201,10 @@ gold_variance_analysis has one set of rows per active budget-type scenario (budg
 gold_spread_budget inner-joins epm_gold.spread_profiles on profile_id = spread_profile_id, so an input whose spread_profile_id matches no profile has no row in the budget fact: the annual figure is dropped without a word, and assert_spread_sums_to_annual passes because it reads only the fact. Flags one row per input (the annual-input table is read, not the join, so a profile's several periods cannot multiply a row). The match is exact, as the model's join is. Error severity: a missing budget is a wrong budget. konsol refuses the value at intake; this is the backstop for a row that reached the warehouse any other way. join_use_nulls=0: the comparison uses NOT IN, never a LEFT JOIN.
 
 <sub>`error` · `tests/assert_budget_annual_input_has_spread_profile.sql` · konsol#525</sub>
+
+### `budget_associate_has_rows`
+
+<sub>`warn` · `tests/assert_budget_associate_has_rows.sql` · konsol#660</sub>
 
 ### `budget_basis_supported`
 
