@@ -172,6 +172,47 @@ models:
       - name: exit_kind
         description: "'bare' or 'disposal'."
 
+  - name: gold_budget_equity_method
+    description: >
+      konsol#660 B2 (HMD: konsol#660 comment 7500860723; option (a) for Q1-Q5, standing rule, 8 Dec 2026, not
+      the product owner's pick): the BUDGET's equity-method journal, gold_equity_method_associates' twin. For
+      every associate gold_budget_entity_ownership reads at 'equity' with a complete chain, one two-line entry
+      per (group, scenario, cycle, layer, associate, period): EQ_INCOME = effective_ownership_pct x the net P&L
+      of the associate's own budget rows in that layer x the Average rate of the Cycle's Rate Set (1.0 in the
+      group's currency), EQ_INVEST its negation. A translated share of 0.01 or less posts nothing. No opening
+      carrying amount and no dividends (konsolidat#441), like the actuals. A missing Average rate stops the
+      build by name (budget_rate_guard, the pre_hook; budget_rate_gaps covers the associate's currency).
+    columns:
+      - name: consolidation_group
+        tests:
+          - not_null
+      - name: scenario_id
+      - name: cycle
+      - name: layer
+      - name: data_area_id
+        description: "The associate."
+      - name: fiscal_year
+      - name: fiscal_period
+      - name: main_account
+        description: "EQ_INCOME (share of profit) or EQ_INVEST (investment movement)."
+      - name: amount
+        description: >
+          Signed, debit positive, in reporting_currency. EQ_INCOME carries the translated share of the
+          associate's budgeted result (a profit is a credit, negative); EQ_INVEST its negation.
+      - name: adjustment_type
+        description: "'equity_method'."
+      - name: journal_id
+      - name: rate_set
+        description: "The Cycle's Rate Set the share was translated at."
+      - name: accounting_currency
+        description: "The associate's currency (silver_entity_currencies)."
+      - name: net_income
+        description: "The associate's net P&L in that layer and period, in its own currency, debit minus credit."
+      - name: ownership_pct
+        description: "effective_ownership_pct from gold_budget_entity_ownership."
+      - name: average_rate
+        description: "The Average rate used: the Cycle set's, 1.0 when the two currencies are the same."
+
   - name: gold_fully_consolidated_budget
     description: >
       konsol#348 S4 (W6; S4-Q3 a, S4-Q4 a, S4-Q8 b): the fully consolidated BUDGET, in
