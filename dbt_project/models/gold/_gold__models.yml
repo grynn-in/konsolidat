@@ -236,7 +236,9 @@ models:
       Disposal kept, at fair value translated at the Cycle's Rate Set Closing rate, once per
       (scenario, cycle) in one layer ('base' when the entity has rows there, else the first of
       challenge, management, board; 'base' when it has no budget rows), and a later 'equity'
-      exit of that stake reverses it in the same layer (konsol#660 B1; a blank retained_interest_account
+      exit of that stake reverses it in the same layer (konsol#660 B1); every exit whose method before is
+      'equity' also reverses the Cycle year's EQ_INVEST, each layer its own, against line 199 of that layer
+      (konsol#660 B2 T4; a blank retained_interest_account
       or an unrated stake currency posts nothing for the exit, and
       assert_budget_exit_treatment_declared names it)). Within
       one (group, scenario, cycle, layer, entity, period) the layers sum to 0

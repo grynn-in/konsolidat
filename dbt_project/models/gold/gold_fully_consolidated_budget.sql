@@ -459,12 +459,22 @@ nci_attribution as (
    method_before 'equity' whose window the stake's 'disposal' exit bounds (that exit is the latest earlier event of
    (G, E)) and whose Business Disposal kept the stake at 'equity' reverses its line 106 in the same consolidations and layer:
    Cr retained_interest_account by the amount booked, Dr line 199 (the account of its own exit kind: exit_gain_loss_account
-   for a 'bare' exit). As the actuals' line 105 (gold_ownership_exit_journal, konsolidat#310 K2.4b) without EQ_INVEST:
-   the budget has no equity pick-up until konsol#660 B2. Only in a consolidation whose Cycle booked the stake, so a
+   for a 'bare' exit). As the actuals' line 105 (gold_ownership_exit_journal, konsolidat#310 K2.4b). Only in a
+   consolidation whose Cycle booked the stake, so a
    later exit in another fiscal year (another Cycle, which never carried it) posts nothing. A stake kept at 'none' is
    a financial asset: its successor is not live, no exit is raised, and the stake stays.
    Lower bound, as the actuals: after an earlier in-scope exit of (G, E) the next one reverses only from the
-   period after it (that journal derecognised everything up to and including its period). #}
+   period after it (that journal derecognised everything up to and including its period).
+   EQ_INVEST at an 'equity' exit (konsol#660 B2, task T4; HMD konsol#660 comment 7500860723, standing rule, 8 Dec 2026,
+   NOT the product owner's pick): every exit of (G, E) under 'Follow ownership' whose method_before is 'equity', a later
+   exit of a kept stake or an associate held at equity from the start alike, also reverses the EQ_INVEST the
+   'equity_method' layer carried for E, as the actuals' line 105 does (gold_ownership_exit_journal, task X5): per
+   consolidation whose Cycle's fiscal year is P's year, the sum of E's EQ_INVEST through AND including P, from the
+   period after the latest earlier exit of (G, E) (the same lower bound), posted negated on EQ_INVEST. EQ_INVEST exists
+   per layer (gold_budget_equity_method, Q4 a), so each layer reverses its own EQ_INVEST in that layer, and that layer's
+   line 199 balances it; the stake's reversal (line 106) stays in the one stake layer. EQ_INCOME stays (the share of past
+   results is in group reserves), as there. A blank balancing account posts nothing; a 'disposal' exit blocked for that
+   Cycle (budget_blocked_exits) posts nothing, as its other lines. #}
 budget_exit_policy as (
     select
         consolidation_group,
@@ -800,6 +810,7 @@ budget_stake_exit_candidates as (
         toUInt16(x.fiscal_year) as exit_year,
         toUInt16(x.fiscal_period) as exit_period,
         x.method_before as method_before,
+        x.exit_kind as exit_kind,
         if(x.exit_kind = 'disposal', bp.disposal_account, bp.exit_account) as balancing_account,
         lagInFrame(toUInt32(x.fiscal_year) * 1000 + x.fiscal_period, 1, toUInt32(0)) over (
             partition by x.consolidation_group, x.data_area_id
@@ -864,6 +875,43 @@ exit_stake_lines as (
     where abs(l.line_amount) > {{ materiality_floor() }}
 ),
 
+{# konsol#660 B2 T4: the to-date EQ_INVEST of an 'equity' exit, per consolidation and layer, reversed (header) #}
+exit_equity_invest_lines as (
+    select
+        e.consolidation_group as consolidation_group,
+        e.data_area_id as data_area_id,
+        e.fiscal_year as fiscal_year,
+        e.fiscal_period as fiscal_period,
+        e.exit_year as exit_year,
+        e.exit_period as exit_period,
+        e.balancing_account as balancing_account,
+        q.scenario_id as scenario_id,
+        q.cycle as cycle,
+        q.layer as layer,
+        any(q.reporting_currency) as group_currency,
+        'EQ_INVEST' as main_account,
+        any(q.account_name) as line_account_name,
+        -sum(toFloat64(q.amount)) as line_amount
+    from budget_stake_exit_candidates as e
+    inner join {{ ref('gold_budget_equity_method') }} as q
+        on q.consolidation_group = e.consolidation_group
+        and q.data_area_id = e.data_area_id
+    inner join budget_cycle_years as cy
+        on cy.cycle_name = q.cycle
+    where e.method_before = 'equity'
+      and e.balancing_account != ''
+      and q.main_account = 'EQ_INVEST'
+      and cy.cycle_year = e.exit_year
+      and (toUInt16(q.fiscal_year), toUInt16(q.fiscal_period)) <= (e.exit_year, e.exit_period)
+      and toUInt32(q.fiscal_year) * 1000 + q.fiscal_period > e.previous_ord
+      and not (e.exit_kind = 'disposal'
+               and (e.consolidation_group, e.data_area_id, e.exit_year, e.exit_period, q.cycle) in (
+                   select consolidation_group, data_area_id, stake_year, stake_period, cycle from budget_blocked_exits))
+    group by e.consolidation_group, e.data_area_id, e.fiscal_year, e.fiscal_period, e.exit_year, e.exit_period,
+             e.balancing_account, q.scenario_id, q.cycle, q.layer
+    having abs(line_amount) > {{ materiality_floor() }}
+),
+
 {# line (199): minus every other line, 105 included. Its own alias, so no WHERE re-expands an aggregate. #}
 exit_balancing as (
     select
@@ -883,6 +931,10 @@ exit_balancing as (
         select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
                balancing_account, scenario_id, cycle, layer, group_currency, line_amount
         from exit_stake_lines
+        union all
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+               balancing_account, scenario_id, cycle, layer, group_currency, line_amount
+        from exit_equity_invest_lines
     )
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
              balancing_account, scenario_id, cycle, layer
@@ -901,6 +953,13 @@ exit_lines as (
         consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
         scenario_id, cycle, layer, group_currency, main_account, line_account_name, line_amount
     from exit_stake_lines
+
+    union all
+
+    select
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+        scenario_id, cycle, layer, group_currency, main_account, line_account_name, line_amount
+    from exit_equity_invest_lines
 
     union all
 
