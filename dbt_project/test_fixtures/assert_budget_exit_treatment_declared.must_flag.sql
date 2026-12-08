@@ -1,5 +1,6 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
 -- gate: expect assert_budget_exit_treatment_declared flag 5
+-- epm_gold.gold_budget_equity_method is named so the gate creates it, empty: no associate pick-up (konsol#660 B2).
 -- konsol#552 step 1 (decision: Deepak Pai, 18 Nov 2026 C; build questions Q1, Q3, Q5 decided under the standing rule, 5 Dec 2026).
 -- An exit event in a fiscal year with an approved Budget Cycle needs the group root to declare budget_exit_treatment = 'Follow ownership',
 -- the exit account the exit kind needs, and (mid-period exit) a partial_period_treatment. Calendar-month FY2026 and FY2027; the only Cycle is FY2026.

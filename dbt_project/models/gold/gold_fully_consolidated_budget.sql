@@ -15,7 +15,7 @@
    placed them in gold_consolidated_budget_tb. The dimensions are the budget dimensions
    (get_budget_dimensions(), the chart's in_budget subset, BUD-8-2), as in that model.
 
-   Five layers, each a consolidation of its own per (scenario, cycle, layer): a layer's plug is
+   Six layers, each a consolidation of its own per (scenario, cycle, layer): a layer's plug is
    never computed across another layer, Cycle or scenario (that would telescope two
    consolidations into one; assert_budget_consolidated_balances catches it). For each (group,
    scenario, cycle, layer, entity, period) let
@@ -77,7 +77,18 @@
                         disposal journal's line 105, konsolidat#245 Q2 A). Q2, Q3 and Q4 were taken under the
                         standing rule, 5 Dec 2026 (konsol#552 comment).
 
-   G + (-L x C x s) + (-(G - L x C x s)) = 0, and the attribution and exit journals each net to 0, so
+   - 'equity_method'    konsol#660 B2, task T3 (HMD konsol#660 comment 7500860723, option (a) for Q1-Q5, taken under
+                        the standing rule on 8 Dec 2026, NOT the product owner's pick). gold_budget_equity_method's
+                        journal, as read: for every associate held at 'equity' with a complete chain, per (group,
+                        scenario, cycle, layer, associate, period), EQ_INCOME = effective ownership x the net P&L of the
+                        associate's own rows x the Average rate of the Cycle's Rate Set, and EQ_INVEST its negation.
+                        EQ_INCOME and EQ_INVEST are the actuals' pseudo-accounts, outside the chart (silver_main_accounts
+                        has neither), as gold_fully_consolidated_tb carries them. Dimensions blank (deal-journal rule);
+                        journal_id 'BEQ_{group}_{entity}_{cycle}_{layer}_{FY}_P{period}'. The associate is not in
+                        gold_consolidated_budget_tb (the core keeps 'full' and 'proportional' only), so it has no
+                        entity, unbalanced or cta row: the two lines are all this model holds for it, and they net to 0.
+
+   G + (-L x C x s) + (-(G - L x C x s)) = 0, and the attribution, exit and equity-method journals each net to 0, so
    within one (group, scenario, cycle, layer, entity, period) the layers sum to 0 by construction
    (assert_budget_consolidated_balances, error); assert_budget_consolidated_plugs_hand_table pins
    the two plugs as literals on a double-entry and on a P&L-only fixture.
@@ -90,9 +101,9 @@
    Absent, by decision:
    - 'ic_elimination' (konsol#427): a budget has no partner, so no intercompany pair exists to
      eliminate. This model is the budget BEFORE ELIMINATIONS, and every reader labels it so.
-   - deal journals ('acquisition', 'goodwill_amortisation', 'disposal', 'pnl_proration'),
-     'topside' and 'equity_method' (konsol#425): actuals-only journals with no scenario key. The one
-     exception is the ownership exit, present under 'Follow ownership' (konsol#552, above).
+   - deal journals ('acquisition', 'goodwill_amortisation', 'disposal', 'pnl_proration') and
+     'topside' (konsol#425): actuals-only journals with no scenario key. The exceptions are the ownership
+     exit, present under 'Follow ownership' (konsol#552, above), and 'equity_method' (konsol#660 B2, above).
 
    A table, rebuilt whole with gold_consolidated_budget_tb (S4-Q4 a): no orchestrator scope. Nothing
    here reads or is read by the close (gold_fully_consolidated_tb, the close fingerprint;
@@ -448,12 +459,22 @@ nci_attribution as (
    method_before 'equity' whose window the stake's 'disposal' exit bounds (that exit is the latest earlier event of
    (G, E)) and whose Business Disposal kept the stake at 'equity' reverses its line 106 in the same consolidations and layer:
    Cr retained_interest_account by the amount booked, Dr line 199 (the account of its own exit kind: exit_gain_loss_account
-   for a 'bare' exit). As the actuals' line 105 (gold_ownership_exit_journal, konsolidat#310 K2.4b) without EQ_INVEST:
-   the budget has no equity pick-up until konsol#660 B2. Only in a consolidation whose Cycle booked the stake, so a
+   for a 'bare' exit). As the actuals' line 105 (gold_ownership_exit_journal, konsolidat#310 K2.4b). Only in a
+   consolidation whose Cycle booked the stake, so a
    later exit in another fiscal year (another Cycle, which never carried it) posts nothing. A stake kept at 'none' is
    a financial asset: its successor is not live, no exit is raised, and the stake stays.
    Lower bound, as the actuals: after an earlier in-scope exit of (G, E) the next one reverses only from the
-   period after it (that journal derecognised everything up to and including its period). #}
+   period after it (that journal derecognised everything up to and including its period).
+   EQ_INVEST at an 'equity' exit (konsol#660 B2, task T4; HMD konsol#660 comment 7500860723, standing rule, 8 Dec 2026,
+   NOT the product owner's pick): every exit of (G, E) under 'Follow ownership' whose method_before is 'equity', a later
+   exit of a kept stake or an associate held at equity from the start alike, also reverses the EQ_INVEST the
+   'equity_method' layer carried for E, as the actuals' line 105 does (gold_ownership_exit_journal, task X5): per
+   consolidation whose Cycle's fiscal year is P's year, the sum of E's EQ_INVEST through AND including P, from the
+   period after the latest earlier exit of (G, E) (the same lower bound), posted negated on EQ_INVEST. EQ_INVEST exists
+   per layer (gold_budget_equity_method, Q4 a), so each layer reverses its own EQ_INVEST in that layer, and that layer's
+   line 199 balances it; the stake's reversal (line 106) stays in the one stake layer. EQ_INCOME stays (the share of past
+   results is in group reserves), as there. A blank balancing account posts nothing; a 'disposal' exit blocked for that
+   Cycle (budget_blocked_exits) posts nothing, as its other lines. #}
 budget_exit_policy as (
     select
         consolidation_group,
@@ -789,6 +810,7 @@ budget_stake_exit_candidates as (
         toUInt16(x.fiscal_year) as exit_year,
         toUInt16(x.fiscal_period) as exit_period,
         x.method_before as method_before,
+        x.exit_kind as exit_kind,
         if(x.exit_kind = 'disposal', bp.disposal_account, bp.exit_account) as balancing_account,
         lagInFrame(toUInt32(x.fiscal_year) * 1000 + x.fiscal_period, 1, toUInt32(0)) over (
             partition by x.consolidation_group, x.data_area_id
@@ -853,6 +875,43 @@ exit_stake_lines as (
     where abs(l.line_amount) > {{ materiality_floor() }}
 ),
 
+{# konsol#660 B2 T4: the to-date EQ_INVEST of an 'equity' exit, per consolidation and layer, reversed (header) #}
+exit_equity_invest_lines as (
+    select
+        e.consolidation_group as consolidation_group,
+        e.data_area_id as data_area_id,
+        e.fiscal_year as fiscal_year,
+        e.fiscal_period as fiscal_period,
+        e.exit_year as exit_year,
+        e.exit_period as exit_period,
+        e.balancing_account as balancing_account,
+        q.scenario_id as scenario_id,
+        q.cycle as cycle,
+        q.layer as layer,
+        any(q.reporting_currency) as group_currency,
+        'EQ_INVEST' as main_account,
+        any(q.account_name) as line_account_name,
+        -sum(toFloat64(q.amount)) as line_amount
+    from budget_stake_exit_candidates as e
+    inner join {{ ref('gold_budget_equity_method') }} as q
+        on q.consolidation_group = e.consolidation_group
+        and q.data_area_id = e.data_area_id
+    inner join budget_cycle_years as cy
+        on cy.cycle_name = q.cycle
+    where e.method_before = 'equity'
+      and e.balancing_account != ''
+      and q.main_account = 'EQ_INVEST'
+      and cy.cycle_year = e.exit_year
+      and (toUInt16(q.fiscal_year), toUInt16(q.fiscal_period)) <= (e.exit_year, e.exit_period)
+      and toUInt32(q.fiscal_year) * 1000 + q.fiscal_period > e.previous_ord
+      and not (e.exit_kind = 'disposal'
+               and (e.consolidation_group, e.data_area_id, e.exit_year, e.exit_period, q.cycle) in (
+                   select consolidation_group, data_area_id, stake_year, stake_period, cycle from budget_blocked_exits))
+    group by e.consolidation_group, e.data_area_id, e.fiscal_year, e.fiscal_period, e.exit_year, e.exit_period,
+             e.balancing_account, q.scenario_id, q.cycle, q.layer
+    having abs(line_amount) > {{ materiality_floor() }}
+),
+
 {# line (199): minus every other line, 105 included. Its own alias, so no WHERE re-expands an aggregate. #}
 exit_balancing as (
     select
@@ -872,6 +931,10 @@ exit_balancing as (
         select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
                balancing_account, scenario_id, cycle, layer, group_currency, line_amount
         from exit_stake_lines
+        union all
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+               balancing_account, scenario_id, cycle, layer, group_currency, line_amount
+        from exit_equity_invest_lines
     )
     group by consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
              balancing_account, scenario_id, cycle, layer
@@ -890,6 +953,13 @@ exit_lines as (
         consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
         scenario_id, cycle, layer, group_currency, main_account, line_account_name, line_amount
     from exit_stake_lines
+
+    union all
+
+    select
+        consolidation_group, data_area_id, fiscal_year, fiscal_period, exit_year, exit_period,
+        scenario_id, cycle, layer, group_currency, main_account, line_account_name, line_amount
+    from exit_equity_invest_lines
 
     union all
 
@@ -946,8 +1016,28 @@ ownership_exit as (
     from exit_pnl_lines
 ),
 
-{# Union of the five layers; 'ic_elimination', the deal journals other than the ownership exit, 'topside' and
-   'equity_method' are absent by decision (konsol#427, #425, #552): see the header. #}
+{# Layer 'equity_method' (konsol#660 B2 T3): the associates' pick-up, as gold_budget_equity_method posts it. #}
+equity_method as (
+    select
+        consolidation_group,
+        data_area_id,
+        fiscal_year,
+        fiscal_period,
+        main_account,
+        account_name,
+        {{ dim_empty_strings(dims=get_budget_dimensions(), trailing=true) }}
+        scenario_id,
+        cycle,
+        layer,
+        reporting_currency,
+        toFloat64(amount) as amount,
+        'equity_method' as adjustment_type,
+        journal_id
+    from {{ ref('gold_budget_equity_method') }}
+),
+
+{# Union of the six layers; 'ic_elimination', the deal journals other than the ownership exit, and 'topside' are
+   absent by decision (konsol#427, #425, #552): see the header. #}
 all_layers as (
     select * from entity_balances
     union all
@@ -958,6 +1048,8 @@ all_layers as (
     select * from nci_attribution
     union all
     select * from ownership_exit
+    union all
+    select * from equity_method
 )
 
 {# max() over the empty `refusal` is 0; a non-empty `refusal` raises with its message. #}

@@ -275,6 +275,8 @@ models:
         +tags: ['gold', 'domain:scenarios']
       gold_forecast_current_round:
         +tags: ['gold', 'domain:scenarios']
+      gold_budget_equity_method:
+        +tags: ['gold', 'domain:scenarios']
       gold_budget_ownership_exits:
         +tags: ['gold', 'domain:scenarios']
       gold_fully_consolidated_budget:

@@ -1,5 +1,6 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
 -- gate: expect assert_budget_exit_treatment_declared pass
+-- epm_gold.gold_budget_equity_method is named so the gate creates it, empty: no associate pick-up (konsol#660 B2).
 -- konsolidat#652 review, finding 5: rule 3 calls an exit mid-period on the span the journals cut on: the end that
 -- caused it falls on or after the exit period's start and before its end. A calendar that does not declare February:
 -- ZZK1 (full 100%) leaves when its only link ends on 2026-02-10. It is consolidated in P1 (Jan, the link ends after

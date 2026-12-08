@@ -9,7 +9,8 @@
    consolidated budget, as gold_consolidated_fact is for the actuals.
 
    gold_fully_consolidated_budget carries, per consolidation_group, the entity rows and the budget's
-   own layers (cta, unbalanced, nci_attribution) per (scenario_id, cycle, layer). This view rolls them
+   own layers (cta, unbalanced, nci_attribution, ownership_exit, equity_method) per (scenario_id,
+   cycle, layer). This view rolls them
    to the group and puts the group in the entity slot the epm_batch query builder expects:
 
      entity  arg  -> data_area_id = consolidation_group
@@ -27,8 +28,9 @@
    (assert_forecast_year_has_current_round WARNs naming it). IN with a tuple, not a join
    (join_use_nulls=0 fills an unmatched join with '').
 
-   BEFORE ELIMINATIONS, like the model it reads: no ic_elimination (konsol#427), no deal journals,
-   topside or equity method (konsol#425). A grain with no row reads 0 in K.EPM, as every budget Dataset
+   BEFORE ELIMINATIONS, like the model it reads: no ic_elimination (konsol#427), no deal journals
+   or topside (konsol#425). The ownership exit (konsol#552) and the associates' equity method
+   (konsol#660 B2: EQ_INCOME, EQ_INVEST) are in, as the model it reads carries them. A grain with no row reads 0 in K.EPM, as every budget Dataset
    does. Nothing here reads or is read by the close (tests/test_budget_outside_close.py).
    assert_consolidated_budget_fact_hand_table pins it on two groups, two layers and two rounds. #}
 

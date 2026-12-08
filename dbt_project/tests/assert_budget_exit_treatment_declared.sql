@@ -3,8 +3,8 @@
    partial_period_treatment). Build questions Q1, Q3, Q5, decided under the standing rule on 5 Dec 2026 (not Deepak's
    own picks).
 
-   One row per group root that has an exit event in gold_budget_ownership_exits (method_before full or proportional: the
-   budget exit layer posts only for those, so an equity-method associate leaving the group needs no declaration) whose fiscal_year has an approved
+   One row per group root that has an exit event in gold_budget_ownership_exits (method_before full or proportional, or an
+   'equity' exit judged below) whose fiscal_year has an approved
    Budget Cycle (epm_staging.budget_cycles holds submitted Cycles only; any scenario, forecast rounds included, Q5 a),
    and where one of these holds. The first exit (lowest year, period, entity) that fails names the row:
      1. budget_exit_treatment is not exactly 'Follow ownership': blank, 'As approved, scope line' (not built), a typo.
@@ -20,15 +20,27 @@
         the definition gold_fully_consolidated_budget reads): the root's retained_interest_account is blank, or the
         stake's currency has no single usable Closing rate in that Cycle's Rate Set for the exit period. The exit then
         posts nothing in that Cycle (no fallback), so the build stops here.
-   Also judged (T5): an exit with method_before 'equity' of an entity whose stake was kept at 'equity' by an earlier
-   Business Disposal in that fiscal year; the budget reverses the stake's line 106 there against the account of the exit's
-   kind (rule 2; rules 1 and 4 hold already for the disposal, and rule 3 does not apply: the budget cuts no equity P&L).
+   Also judged, an exit with method_before 'equity' when the budget reverses something there (rule 3 does not apply: the
+   budget cuts no equity P&L):
+     (T5) the entity's stake was kept at 'equity' by an earlier Business Disposal in that fiscal year; the budget
+          reverses the stake's line 106 against the account of the exit's kind (rule 2; rules 1 and 4 hold already for
+          the disposal);
+     (konsol#660 B2 review, finding 1) the budget would reverse EQ_INVEST at the exit: gold_budget_equity_method has
+          EQ_INVEST in a Cycle of the exit's fiscal year, in the periods after the previous exit of (G, E) up to the
+          exit's, summing above materiality_floor() per scenario, Cycle and layer (the window and floor of
+          gold_fully_consolidated_budget's exit_equity_invest_lines). It reverses that only under 'Follow ownership'
+          with the exit kind's account, so an undeclared exit would leave EQ_INVEST on the balance sheet. An associate
+          held at equity from the start is judged this way too; an exit with nothing to reverse (no pick-up, EQ_INVEST
+          only before the previous exit, in another Cycle year or after the exit) needs no declaration.
    A root row that is missing reads as blank (join_use_nulls=0 fills the default), so it is flagged by rule 1.
 
    Fixtures: dbt_project/test_fixtures/assert_budget_exit_treatment_declared.must_flag.sql (flags 5),
    assert_budget_exit_treatment_declared.sql (all declared, passes) and
-   assert_budget_exit_treatment_declared.equity_associate.sql (an equity associate exits mid-period, nothing declared,
-   passes), .transfer_then_lapse.sql (no link end caused the exit, passes) and .end_before_exit_period.sql (the cut
+   .equity_associate.must_flag.sql (flags 2: associates with EQ_INVEST exit, nothing declared or the exit account
+   blank), .equity_associate_no_pickup.sql (an equity associate with no EQ_INVEST exits, nothing declared, passes),
+   .second_equity_exit_no_invest.sql (EQ_INVEST only before the first of two exits; the second's account blank, passes),
+   .equity_invest_other_cycle_year.sql and .equity_invest_after_exit.sql (nothing to reverse, nothing declared, pass),
+   .transfer_then_lapse.sql (no link end caused the exit, passes) and .end_before_exit_period.sql (the cut
    falls before the exit period, passes); .retained_account_blank.must_flag.sql and .retained_unrated.must_flag.sql
    (rule 4, flag 1 each). #}
 with cycle_years as (
@@ -83,6 +95,60 @@ equity_stake_ords as (
     group by consolidation_group, data_area_id, stake_year
 ),
 
+{# konsol#660 B2 review, finding 1: the 'equity' exits that gold_fully_consolidated_budget would reverse EQ_INVEST at,
+   with its own expressions (budget_stake_exit_candidates, budget_cycle_years, exit_equity_invest_lines): the EQ_INVEST
+   of a Cycle of the exit's fiscal year in the periods after the previous exit of (G, E) (previous_ord, 0 = none) up
+   to the exit's, summed per scenario, Cycle and layer, above materiality_floor(). The model also skips a disposal exit
+   blocked in that Cycle (budget_blocked_exits); this test still judges it, so rule 4 names the block. #}
+exit_windows as (
+    select
+        consolidation_group,
+        data_area_id,
+        toUInt16(fiscal_year) as exit_year,
+        toUInt16(fiscal_period) as exit_period,
+        method_before,
+        lagInFrame(toUInt32(fiscal_year) * 1000 + fiscal_period, 1, toUInt32(0)) over (
+            partition by consolidation_group, data_area_id
+            order by fiscal_year, fiscal_period
+            rows between unbounded preceding and current row
+        ) as previous_ord
+    from {{ ref('gold_budget_ownership_exits') }}
+),
+
+budget_cycle_years as (
+    select name as cycle_name, any(toUInt16(fiscal_year)) as cycle_year
+    from {{ source('epm_staging', 'budget_cycles') }}
+    group by name
+),
+
+equity_invest_exits as (
+    select distinct consolidation_group, data_area_id, exit_year, exit_period, toUInt8(1) as has_invest
+    from (
+        select
+            e.consolidation_group as consolidation_group,
+            e.data_area_id as data_area_id,
+            e.exit_year as exit_year,
+            e.exit_period as exit_period,
+            q.scenario_id as scenario_id,
+            q.cycle as cycle,
+            q.layer as layer,
+            -sum(toFloat64(q.amount)) as line_amount
+        from exit_windows as e
+        inner join {{ ref('gold_budget_equity_method') }} as q
+            on q.consolidation_group = e.consolidation_group
+            and q.data_area_id = e.data_area_id
+        inner join budget_cycle_years as cy
+            on cy.cycle_name = q.cycle
+        where e.method_before = 'equity'
+          and q.main_account = 'EQ_INVEST'
+          and cy.cycle_year = e.exit_year
+          and (toUInt16(q.fiscal_year), toUInt16(q.fiscal_period)) <= (e.exit_year, e.exit_period)
+          and toUInt32(q.fiscal_year) * 1000 + q.fiscal_period > e.previous_ord
+        group by e.consolidation_group, e.data_area_id, e.exit_year, e.exit_period, q.scenario_id, q.cycle, q.layer
+        having abs(line_amount) > {{ materiality_floor() }}
+    )
+),
+
 exits as (
     select
         x.consolidation_group as consolidation_group,
@@ -110,11 +176,18 @@ exits as (
         on es.consolidation_group = x.consolidation_group
         and es.data_area_id = x.data_area_id
         and es.stake_year = toUInt16(x.fiscal_year)
+    {# join_use_nulls=0: no EQ_INVEST to reverse at this exit reads 0 #}
+    left join equity_invest_exits as ei
+        on ei.consolidation_group = x.consolidation_group
+        and ei.data_area_id = x.data_area_id
+        and ei.exit_year = toUInt16(x.fiscal_year)
+        and ei.exit_period = toUInt16(x.fiscal_period)
     where x.fiscal_year in (select fiscal_year from cycle_years)
       and (x.method_before in ('full', 'proportional')
            or (x.method_before = 'equity'
                and es.first_stake_ord > 0
-               and es.first_stake_ord < toUInt32(x.fiscal_year) * 1000 + x.fiscal_period))
+               and es.first_stake_ord < toUInt32(x.fiscal_year) * 1000 + x.fiscal_period)
+           or (x.method_before = 'equity' and ei.has_invest = 1))
 ),
 
 judged as (

@@ -1,4 +1,4 @@
--- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_fully_consolidated_budget assert_budget_exit_pnl_matches_treatment assert_ownership_exit_events
+-- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_budget_equity_method gold_fully_consolidated_budget assert_budget_exit_pnl_matches_treatment assert_ownership_exit_events
 -- gate: expect gold_fully_consolidated_budget built
 -- gate: expect assert_budget_exit_pnl_matches_treatment pass
 -- gate: expect assert_ownership_exit_events pass

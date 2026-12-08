@@ -1,8 +1,9 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
 -- gate: expect assert_budget_exit_treatment_declared pass
--- konsol#552 step 1 (finding 1, review fix). An equity-method associate leaves the group mid-period inside the approved Cycle's year and its root declares nothing (budget_exit_treatment blank, no accounts, no partial_period_treatment). The budget exit layer posts only for method_before full or proportional, so no declaration is needed: the test must pass.
--- Calendar-month FY2026 and FY2027; the only Cycle is FY2026.
--- Calendar-month FY2026 and FY2027; the only Cycle is FY2026.
+-- konsol#660 B2 review (standing rule, 8 Dec 2026, NOT the product owner's pick). Pin: an 'equity' exit is judged
+-- only on EQ_INVEST up to its own period (gold_fully_consolidated_budget's exit_equity_invest_lines). The only Cycle
+-- is FY2026. ZZU1, 25% at 'equity', ends 2026-03-31 (bare exit, P3); nothing declared. Its only EQ_INVEST is in P4-P5.
+-- Passes: the exit reverses nothing. Not a red: the test before the fix also compared the first EQ_INVEST period.
 ALTER TABLE epm_staging.consolidation_ancestry ADD COLUMN IF NOT EXISTS path_id String, ADD COLUMN IF NOT EXISTS link_owner_group String, ADD COLUMN IF NOT EXISTS link_owner_data_area_id String;
 ALTER TABLE epm_staging.ownership_periods ADD COLUMN IF NOT EXISTS owner_group String, ADD COLUMN IF NOT EXISTS owner_data_area_id String, MODIFY ORDER BY (consolidation_group, data_area_id, effective_date, owner_group, owner_data_area_id);
 CREATE TABLE IF NOT EXISTS epm_staging.consolidation_method_declarations (consolidation_group String, data_area_id String, consolidation_method String, effective_date Date, end_date Date DEFAULT '9999-12-31', reason String, updated_at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (consolidation_group, data_area_id, effective_date);
@@ -48,12 +49,20 @@ VALUES
 INSERT INTO epm_gold.consolidation_groups
   (consolidation_group, data_area_id, entity_name, reporting_currency, partial_period_treatment, exit_gain_loss_account, disposal_gain_loss_account, budget_exit_treatment)
 VALUES
-  ('ZZQ', '', 'ZZ ZZQ', 'USD', '', '', '', '');
+  ('ZZU', '', 'ZZ ZZU', 'USD', '', '', '', '');
 INSERT INTO epm_staging.consolidation_ancestry
   (consolidation_group, data_area_id, link_group, link_data_area_id, link_depth, depth, path, path_id, link_owner_group, link_owner_data_area_id)
 VALUES
-  ('ZZQ', 'ZZQ1', 'ZZQ', 'ZZQ1', 1, 1, 'ZZQ/ZZQ1', 'ZZQ/ZZQ1', 'ZZQ', '');
+  ('ZZU', 'ZZU1', 'ZZU', 'ZZU1', 1, 1, 'ZZU/ZZU1', 'ZZU/ZZU1', 'ZZU', '');
 INSERT INTO epm_staging.ownership_periods
   (consolidation_group, data_area_id, effective_date, end_date, ownership_pct, consolidation_method, owner_group, owner_data_area_id, is_disposal, disposal_date)
 VALUES
-  ('ZZQ', 'ZZQ1', '2020-01-01', '2026-03-15', 30, 'equity', 'ZZQ', '', 0, '9999-12-31');
+  ('ZZU', 'ZZU1', '2020-01-01', '2026-03-31', 25, 'equity', 'ZZU', '', 0, '9999-12-31');
+-- The budget's pick-up, as gold_budget_equity_method builds it (EQ_INVEST is a debit for a profit).
+INSERT INTO epm_gold.gold_budget_equity_method
+  (consolidation_group, scenario_id, cycle, layer, data_area_id, fiscal_year, fiscal_period, main_account, reporting_currency, amount, adjustment_type)
+VALUES
+  ('ZZU', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZU1', 2026, 4, 'EQ_INCOME', 'USD', -25, 'equity_method'),
+  ('ZZU', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZU1', 2026, 4, 'EQ_INVEST', 'USD', 25, 'equity_method'),
+  ('ZZU', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZU1', 2026, 5, 'EQ_INCOME', 'USD', -25, 'equity_method'),
+  ('ZZU', 'ZZ_PLAN_2026', 'ZZ-CY-2026', 'base', 'ZZU1', 2026, 5, 'EQ_INVEST', 'USD', 25, 'equity_method');

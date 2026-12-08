@@ -1,13 +1,19 @@
--- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_fully_consolidated_budget assert_budget_exit_layer_hand_table
+-- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_budget_equity_method gold_fully_consolidated_budget assert_budget_exit_layer_hand_table
 -- gate: expect gold_fully_consolidated_budget built
 -- gate: expect assert_budget_exit_layer_hand_table pass
 -- konsol#660 B1, task T5 (standing rule, not the product owner's pick). A later exit of a stake kept at 'equity'
--- reverses the disposal's line 106: Cr retained_interest_account, Dr line 199 (exit_gain_loss_account). No equity
--- pick-up in the budget until konsol#660 B2, so there is no EQ_INVEST line (the actuals post -390, 30 of it EQ_INVEST).
+-- reverses the disposal's line 106: Cr retained_interest_account, Dr line 199 (exit_gain_loss_account).
+-- konsol#660 B2, task T4 (HMD konsol#660 comment 7500860723; standing rule, 8 Dec 2026, NOT the product owner's pick):
+-- the budget now picks up ZZKD at equity in P4, so the exit also reverses the Cycle year's EQ_INVEST, as the actuals
+-- post -390, 30 of it EQ_INVEST. ZZKD's own budget adds P4 and P5: ZZ1000 +100 | ZZ4000 -100 each.
 -- ZZKV 'Whole period', retained_interest_account ZZ3600. ZZKD held 100% 'full', sold 70% on 31 Mar keeping 30% at
 -- 'equity' (fair value 360); the 'equity' successor link ends 30 Apr. Budget as fixture .retained_equity.
--- Hand values (D): P3 ZZ1000 -1,000 | ZZ3600 +360 | ZZ4970 +640; P4 ZZ3600 -360 | ZZ4960 +360.
--- Red on e2d6772: no line 106 in P3 and no P4 journal.
+-- Hand values (D): P3 ZZ1000 -1,000 | ZZ3600 +360 | ZZ4970 +640;
+--   P4 pick-up (equity_method): EQ_INCOME -100 x 0.30 = -30 | EQ_INVEST +30;
+--   P4 exit: ZZ3600 -360 | EQ_INVEST -30 | ZZ4960 +390 (B1 expected +360 here; changed by B2 T4);
+--   P5 (ZZKD out of the group): no line, though ZZKD has budget rows.
+-- Red on e2d6772: no line 106 in P3 and no P4 journal. Red on B2 T3 (4a7f7bc + the gfcb union): no EQ_INVEST
+-- reversal and ZZ4960 +360.
 CREATE TABLE IF NOT EXISTS epm_staging.business_disposals (name String, consolidation_group String, disposed_entity String, disposal_date Date, share_disposed_pct Float64, retained_interest_pct Float64, proceeds_currency String, total_proceeds Float64, ownership_period String, retained_interest_fair_value Float64 DEFAULT 0, retained_interest_currency String DEFAULT '', retained_interest_method String DEFAULT '', retained_ownership_period String DEFAULT '') ENGINE = MergeTree ORDER BY name;
 INSERT INTO epm_silver.silver_main_accounts
   (main_account_id, account_name, account_type, account_type_name, is_pnl, is_balance_sheet, is_equity, fx_method, is_posting, is_retained_earnings, uses_historical_rate)
@@ -95,7 +101,11 @@ VALUES
   ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 2, 'ZZ1000', '', '', 'base', 'USD', 100, 'manual', 'Manual (as-entered)', 1, 100, ''),
   ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 2, 'ZZ4000', '', '', 'base', 'USD', -100, 'manual', 'Manual (as-entered)', 1, -100, ''),
   ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 3, 'ZZ1000', '', '', 'base', 'USD', 100, 'manual', 'Manual (as-entered)', 1, 100, ''),
-  ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 3, 'ZZ4000', '', '', 'base', 'USD', -100, 'manual', 'Manual (as-entered)', 1, -100, '');
+  ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 3, 'ZZ4000', '', '', 'base', 'USD', -100, 'manual', 'Manual (as-entered)', 1, -100, ''),
+  ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 4, 'ZZ1000', '', '', 'base', 'USD', 100, 'manual', 'Manual (as-entered)', 1, 100, ''),
+  ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 4, 'ZZ4000', '', '', 'base', 'USD', -100, 'manual', 'Manual (as-entered)', 1, -100, ''),
+  ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 5, 'ZZ1000', '', '', 'base', 'USD', 100, 'manual', 'Manual (as-entered)', 1, 100, ''),
+  ('ZZ_PLAN_2026', 'ZZ-CY-X1', 'ZZKD', 2026, 5, 'ZZ4000', '', '', 'base', 'USD', -100, 'manual', 'Manual (as-entered)', 1, -100, '');
 INSERT INTO epm_staging.business_disposals
   (name, consolidation_group, disposed_entity, disposal_date, share_disposed_pct, retained_interest_pct, proceeds_currency, total_proceeds, ownership_period, retained_interest_method, retained_interest_fair_value, retained_interest_currency, retained_ownership_period)
 VALUES

@@ -1,5 +1,6 @@
 -- gate: build gold_budget_ownership_exits assert_budget_exit_treatment_declared
 -- gate: expect assert_budget_exit_treatment_declared flag 1
+-- epm_gold.gold_budget_equity_method is named so the gate creates it, empty: no associate pick-up (konsol#660 B2).
 -- konsol#660 B1, task T4 (standing rule, not the product owner's pick). The stake's fair value is translated at the
 -- Cycle's Rate Set Closing rate for the exit period (Q3 a). A currency with no such rate posts nothing, and this ERROR
 -- names the group.

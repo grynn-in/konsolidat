@@ -1,4 +1,4 @@
--- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb assert_budget_consolidated_hand_table assert_budget_consolidated_periods_complete
+-- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_budget_equity_method gold_fully_consolidated_budget assert_budget_consolidated_hand_table assert_budget_consolidated_periods_complete
 -- gate: expect gold_consolidated_budget_tb built
 -- gate: expect assert_budget_consolidated_hand_table pass
 -- gate: expect assert_budget_consolidated_periods_complete pass

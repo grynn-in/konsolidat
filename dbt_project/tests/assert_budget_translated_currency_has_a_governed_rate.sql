@@ -15,6 +15,11 @@
 -- neither reads the other's keys, so a missing budget rate never stops the actuals build, and a
 -- missing actuals rate never stops the budget. The rate rows are read through
 -- budget_rate_set_predicate, the budget's rate_set_predicate: the Cycles' sets, counted per set.
+-- konsol#660 B2, task T2 (standing rule, 8 Dec 2026, not the product owner's pick): an associate's currency is keyed
+-- too, at the Average rate only (gold_budget_equity_method translates its budgeted result at the Cycle set's Average
+-- rate): no Average rate is 'missing', and no Closing rate is needed. Fixtures: .equity_associate.must_flag (flags
+-- the one period with no Average rate) and .equity_guard_refuses.must_flag (gold_budget_equity_method's pre_hook
+-- refuses by name).
 {{ config(severity='error') }}
 
 select *
