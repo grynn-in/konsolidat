@@ -4,22 +4,35 @@
    of its OWN budget rows, and an associate with no rows posts nothing. This is a standing-rule choice of 8 Dec 2026,
    NOT the product owner's pick; another answer to Q1 changes this test.
 
-   gold_budget_equity_method posts nothing for an associate with no budget rows, and nothing fails. This test names it.
-   One row per (consolidation_group, cycle, associate) where the associate is one of
-     (i)  actuals_equity: held at consolidation_method 'equity' with a complete chain in gold_entity_ownership (the
-          actuals ownership, the model gold_equity_method_associates reads) at the as-of period of an approved Cycle;
-     (ii) b1_equity_stake: the disposed entity of a Business Disposal with retained_interest_method 'equity' whose
-          disposal_date falls in a Regular period of the Cycle's fiscal year (konsol#660 B1: the stake kept);
-   and the Cycle has no rows for it in gold_spread_budget (the budget fact, joined to the Cycle by name and year).
-   basis lists which of (i) and (ii) held; reason is the fixed text below.
+   gold_budget_equity_method posts nothing for an associate whose own rows have no net P&L, and nothing fails. This
+   test names it. One row per (consolidation_group, cycle, associate) where the associate is one of
+     (i)   budget_equity: held at 'equity' with a complete chain in gold_budget_entity_ownership (the budget ownership
+           gold_budget_equity_method itself reads) in any period of the Cycle's fiscal year;
+     (ii)  actuals_equity: held at 'equity' with a complete chain in gold_entity_ownership (the actuals ownership) at
+           the as-of period of the Cycle, and with NO row of any method in gold_budget_entity_ownership in the Cycle's
+           year. The budget ownership's spine is the budget's own rows (budget_consolidation_inputs()), so an associate
+           with no budget row in any Cycle of the year is not there at all; the actuals are then the only place that
+           names it. Where the budget ownership has rows, it governs;
+     (iii) b1_equity_stake: the disposed entity of a Business Disposal with retained_interest_method 'equity' whose
+           disposal_date falls in a Regular period of the Cycle's fiscal year (konsol#660 B1: the stake kept). Kept
+           because (i) covers such a stake only when the entity has budget rows after the disposal;
+   and gold_budget_equity_method has no row for (group, Cycle, associate).
 
-   As-of period (decided here, a judgement): the Regular period in epm_staging.fiscal_periods that contains the Cycle's
-   as_of_date. When as_of_date is the 1900-01-01 default, or no declared Regular period contains it (a plan for FY2026
-   with as_of_date at the end of FY2025 is normal when the calendar starts in FY2026), the Cycle year's first Regular
-   period. The actuals ownership is read at that period because the Cycle is planned from the position at its as_of_date.
-   Approved Cycles: epm_staging.budget_cycles holds approved (docstatus 1) Cycles only.
+   Why the pick-up and not the budget rows (konsol#660 B2 review, finding 2a): the pick-up reads only P&L accounts
+   (budget_equity_pnl(), macros/budget_rates.sql: silver_main_accounts.is_pnl = 1, net non-zero) and posts only a
+   share above 0.01; an associate with balance-sheet rows only, or P&L netting to zero, has budget rows and no
+   pick-up. Reading the model's own output names exactly the associates it posts nothing for, with no second copy of
+   its rule. basis lists which of (i)-(iii) held; reason is the fixed text below.
 
-   Fixtures: test_fixtures/assert_budget_associate_has_rows.must_flag.sql (flags 1, associate=ZZAS2) and .clean.sql.
+   As-of period for (ii) (decided here, a judgement): the Regular period in epm_staging.fiscal_periods that contains
+   the Cycle's as_of_date. When as_of_date is the 1900-01-01 default, or no declared Regular period contains it (a plan
+   for FY2026 with as_of_date at the end of FY2025 is normal when the calendar starts in FY2026), the Cycle year's first
+   Regular period. Approved Cycles: epm_staging.budget_cycles holds approved (docstatus 1) Cycles only.
+
+   Fixtures: test_fixtures/assert_budget_associate_has_rows.must_flag.sql (flags 1, associate=ZZAS2: no rows at all,
+   named by the actuals), .bs_only.must_flag.sql (associate=ZZBS: balance-sheet rows only),
+   .budget_ownership_only.must_flag.sql (associate=ZZBO: an associate only the budget ownership sees, P&L netting to
+   0), .b1_stake.must_flag.sql (basis=b1_equity_stake) and .clean.sql.
    IN with a tuple, never a LEFT JOIN null test (join_use_nulls=0); no correlated subquery (ClickHouse 24.8). #}
 with cycles as (
     select
@@ -67,6 +80,24 @@ asof as (
     group by cycle
 ),
 
+{# (i) the budget ownership, any period of the Cycle's year #}
+budget_equity as (
+    select distinct
+        c.cycle as cycle,
+        bo.consolidation_group as consolidation_group,
+        bo.data_area_id as associate,
+        'budget_equity' as basis
+    from cycles as c
+    inner join (
+        select consolidation_group, data_area_id, toUInt16(fiscal_year) as bo_year
+        from {{ ref('gold_budget_entity_ownership') }}
+        where consolidation_method = 'equity'
+          and has_complete_chain = 1
+    ) as bo
+        on bo.bo_year = c.fiscal_year
+),
+
+{# (ii) the actuals ownership at the as-of period, for an entity the budget ownership has no row for that year #}
 actuals_equity as (
     select
         a.cycle as cycle,
@@ -82,6 +113,11 @@ actuals_equity as (
     ) as eo
         on eo.fiscal_year = a.asof_year
         and eo.fiscal_period = a.asof_period
+    inner join cycles as c on c.cycle = a.cycle
+    where (eo.consolidation_group, eo.data_area_id, c.fiscal_year) not in (
+        select consolidation_group, data_area_id, toUInt16(fiscal_year)
+        from {{ ref('gold_budget_entity_ownership') }}
+    )
 ),
 
 {# the Regular period holding each disposal's date, so the deal's fiscal year is the declared one #}
@@ -118,6 +154,8 @@ held as (
         associate,
         arrayStringConcat(arraySort(groupUniqArray(basis)), ', ') as basis
     from (
+        select cycle, consolidation_group, associate, basis from budget_equity
+        union all
         select cycle, consolidation_group, associate, basis from actuals_equity
         union all
         select cycle, consolidation_group, associate, basis from b1_equity_stake
@@ -125,15 +163,10 @@ held as (
     group by cycle, consolidation_group, associate
 ),
 
-{# the entities with any budget row in an approved Cycle, by Cycle #}
-budgeted as (
-    select distinct
-        f.cycle as cycle,
-        f.data_area_id as data_area_id
-    from {{ ref('gold_spread_budget') }} as f
-    inner join cycles as c
-        on c.cycle = f.cycle
-        and c.fiscal_year = toUInt16(f.fiscal_year)
+{# the associates with a pick-up, by Cycle #}
+picked_up as (
+    select distinct cycle, consolidation_group, data_area_id
+    from {{ ref('gold_budget_equity_method') }}
 )
 
 select
@@ -143,12 +176,12 @@ select
     c.fiscal_year as fiscal_year,
     h.associate as associate,
     h.basis as basis,
-    'no budget rows: the equity pick-up is 0 (konsol#660 B2)' as reason,
+    'no equity pick-up: no net P&L in its own budget rows (konsol#660 B2)' as reason,
     concat(
         'group ', h.consolidation_group, ', associate ', h.associate, ', cycle ', h.cycle, ', FY', toString(c.fiscal_year),
-        ' (', h.basis, '): no budget rows: the equity pick-up is 0 (konsol#660 B2).'
+        ' (', h.basis, '): no equity pick-up: no net P&L in its own budget rows (konsol#660 B2).'
     ) as message
 from held as h
 inner join cycles as c on c.cycle = h.cycle
-where (h.cycle, h.associate) not in (select cycle, data_area_id from budgeted)
+where (h.cycle, h.consolidation_group, h.associate) not in (select cycle, consolidation_group, data_area_id from picked_up)
 order by h.consolidation_group, h.cycle, h.associate
