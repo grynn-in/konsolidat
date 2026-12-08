@@ -5,8 +5,9 @@ konsol's Consolidated Statement (S5) reads two warehouse tables by column name:
   - epm_gold.gold_fully_consolidated_budget: consolidation_group, data_area_id,
     fiscal_year, fiscal_period, main_account, adjustment_type, amount,
     scenario_id, cycle, layer, reporting_currency; the two plug rows by the
-    literals main_account 'UNBALANCED' and 'CTA'; the five adjustment_type
-    values entity, unbalanced, cta, nci_attribution, ownership_exit (konsol#552).
+    literals main_account 'UNBALANCED' and 'CTA'; the six adjustment_type
+    values entity, unbalanced, cta, nci_attribution, ownership_exit (konsol#552)
+    and equity_method (konsol#660 B2: EQ_INCOME / EQ_INVEST, outside the chart).
   - epm_gold.gold_consolidated_budget_tb: data_area_id, main_account,
     scenario_id, cycle, layer, translation_rate, fx_method, rate_set.
 
@@ -44,7 +45,7 @@ FCB_COLUMNS = (
     "main_account", "adjustment_type", "amount", "scenario_id", "cycle",
     "layer", "reporting_currency",
 )
-ADJUSTMENT_TYPES = ("entity", "unbalanced", "cta", "nci_attribution", "ownership_exit")
+ADJUSTMENT_TYPES = ("entity", "unbalanced", "cta", "nci_attribution", "ownership_exit", "equity_method")
 PLUG_ACCOUNTS = ("UNBALANCED", "CTA")
 CBT_SQL_COLUMNS = ("main_account", "scenario_id", "cycle", "layer", "rate_set")
 # Carried by the model's own final select (named outside its `except (...)`).
@@ -102,7 +103,7 @@ class FullyConsolidatedBudgetSql(unittest.TestCase):
                 f"{FCB}.sql lost the literal main_account '{lit}'",
             )
 
-    def test_the_five_adjustment_types_are_emitted(self):
+    def test_the_six_adjustment_types_are_emitted(self):
         for t in ADJUSTMENT_TYPES:
             self.assertRegex(
                 self.sql, r"'%s'\s+as\s+adjustment_type\b" % t,

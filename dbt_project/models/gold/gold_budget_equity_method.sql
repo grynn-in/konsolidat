@@ -51,9 +51,9 @@
    half-cent below which an amount is zero): it is the rounding threshold below which a share is
    not a two-line entry, and the two models keep one threshold.
 
-   What it does not do yet: gold_fully_consolidated_budget does not read it (task T3), and a
-   later exit does not reverse its EQ_INVEST (task T4). Nothing here reads or is read by the
-   close.
+   Read by gold_fully_consolidated_budget as its 'equity_method' layer (task T3). What it does not
+   do yet: a later exit does not reverse its EQ_INVEST (task T4). Nothing here reads or is read by
+   the close.
 
    Pinned by assert_budget_equity_method_hand_table (fixture .held_from_start, hand case C). #}
 

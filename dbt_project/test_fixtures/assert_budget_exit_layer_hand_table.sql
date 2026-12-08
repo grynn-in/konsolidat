@@ -1,4 +1,4 @@
--- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_fully_consolidated_budget assert_budget_exit_layer_hand_table
+-- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_budget_equity_method gold_fully_consolidated_budget assert_budget_exit_layer_hand_table
 -- gate: expect gold_fully_consolidated_budget built
 -- gate: expect assert_budget_exit_layer_hand_table pass
 -- assert_budget_exit_layer_hand_table (konsol#552 D7): must PASS. Pins every ownership_exit line of

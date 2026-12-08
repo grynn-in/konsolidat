@@ -15,7 +15,7 @@
    placed them in gold_consolidated_budget_tb. The dimensions are the budget dimensions
    (get_budget_dimensions(), the chart's in_budget subset, BUD-8-2), as in that model.
 
-   Five layers, each a consolidation of its own per (scenario, cycle, layer): a layer's plug is
+   Six layers, each a consolidation of its own per (scenario, cycle, layer): a layer's plug is
    never computed across another layer, Cycle or scenario (that would telescope two
    consolidations into one; assert_budget_consolidated_balances catches it). For each (group,
    scenario, cycle, layer, entity, period) let
@@ -77,7 +77,18 @@
                         disposal journal's line 105, konsolidat#245 Q2 A). Q2, Q3 and Q4 were taken under the
                         standing rule, 5 Dec 2026 (konsol#552 comment).
 
-   G + (-L x C x s) + (-(G - L x C x s)) = 0, and the attribution and exit journals each net to 0, so
+   - 'equity_method'    konsol#660 B2, task T3 (HMD konsol#660 comment 7500860723, option (a) for Q1-Q5, taken under
+                        the standing rule on 8 Dec 2026, NOT the product owner's pick). gold_budget_equity_method's
+                        journal, as read: for every associate held at 'equity' with a complete chain, per (group,
+                        scenario, cycle, layer, associate, period), EQ_INCOME = effective ownership x the net P&L of the
+                        associate's own rows x the Average rate of the Cycle's Rate Set, and EQ_INVEST its negation.
+                        EQ_INCOME and EQ_INVEST are the actuals' pseudo-accounts, outside the chart (silver_main_accounts
+                        has neither), as gold_fully_consolidated_tb carries them. Dimensions blank (deal-journal rule);
+                        journal_id 'BEQ_{group}_{entity}_{cycle}_{layer}_{FY}_P{period}'. The associate is not in
+                        gold_consolidated_budget_tb (the core keeps 'full' and 'proportional' only), so it has no
+                        entity, unbalanced or cta row: the two lines are all this model holds for it, and they net to 0.
+
+   G + (-L x C x s) + (-(G - L x C x s)) = 0, and the attribution, exit and equity-method journals each net to 0, so
    within one (group, scenario, cycle, layer, entity, period) the layers sum to 0 by construction
    (assert_budget_consolidated_balances, error); assert_budget_consolidated_plugs_hand_table pins
    the two plugs as literals on a double-entry and on a P&L-only fixture.
@@ -90,9 +101,9 @@
    Absent, by decision:
    - 'ic_elimination' (konsol#427): a budget has no partner, so no intercompany pair exists to
      eliminate. This model is the budget BEFORE ELIMINATIONS, and every reader labels it so.
-   - deal journals ('acquisition', 'goodwill_amortisation', 'disposal', 'pnl_proration'),
-     'topside' and 'equity_method' (konsol#425): actuals-only journals with no scenario key. The one
-     exception is the ownership exit, present under 'Follow ownership' (konsol#552, above).
+   - deal journals ('acquisition', 'goodwill_amortisation', 'disposal', 'pnl_proration') and
+     'topside' (konsol#425): actuals-only journals with no scenario key. The exceptions are the ownership
+     exit, present under 'Follow ownership' (konsol#552, above), and 'equity_method' (konsol#660 B2, above).
 
    A table, rebuilt whole with gold_consolidated_budget_tb (S4-Q4 a): no orchestrator scope. Nothing
    here reads or is read by the close (gold_fully_consolidated_tb, the close fingerprint;
@@ -946,8 +957,28 @@ ownership_exit as (
     from exit_pnl_lines
 ),
 
-{# Union of the five layers; 'ic_elimination', the deal journals other than the ownership exit, 'topside' and
-   'equity_method' are absent by decision (konsol#427, #425, #552): see the header. #}
+{# Layer 'equity_method' (konsol#660 B2 T3): the associates' pick-up, as gold_budget_equity_method posts it. #}
+equity_method as (
+    select
+        consolidation_group,
+        data_area_id,
+        fiscal_year,
+        fiscal_period,
+        main_account,
+        account_name,
+        {{ dim_empty_strings(dims=get_budget_dimensions(), trailing=true) }}
+        scenario_id,
+        cycle,
+        layer,
+        reporting_currency,
+        toFloat64(amount) as amount,
+        'equity_method' as adjustment_type,
+        journal_id
+    from {{ ref('gold_budget_equity_method') }}
+),
+
+{# Union of the six layers; 'ic_elimination', the deal journals other than the ownership exit, and 'topside' are
+   absent by decision (konsol#427, #425, #552): see the header. #}
 all_layers as (
     select * from entity_balances
     union all
@@ -958,6 +989,8 @@ all_layers as (
     select * from nci_attribution
     union all
     select * from ownership_exit
+    union all
+    select * from equity_method
 )
 
 {# max() over the empty `refusal` is 0; a non-empty `refusal` raises with its message. #}

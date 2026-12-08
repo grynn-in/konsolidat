@@ -1,4 +1,4 @@
--- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_fully_consolidated_budget assert_budget_exit_layer_hand_table
+-- gate: build gold_budget_entity_ownership gold_consolidated_budget_tb gold_budget_ownership_exits gold_budget_equity_method gold_fully_consolidated_budget assert_budget_exit_layer_hand_table
 -- gate: expect gold_fully_consolidated_budget built
 -- gate: expect assert_budget_exit_layer_hand_table pass
 -- konsol#660 B1, task T5 (standing rule, not the product owner's pick). A later exit of a stake kept at 'equity'
