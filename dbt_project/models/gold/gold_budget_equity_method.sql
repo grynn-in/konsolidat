@@ -51,6 +51,13 @@
    half-cent below which an amount is zero): it is the rounding threshold below which a share is
    not a two-line entry, and the two models keep one threshold.
 
+   Known limit (konsol#660 B2 review, finding 4; behaviour unchanged): the pick-up is not pro-rated
+   for a period the associate holds only part of. A mid-period exit, or a mid-period step to
+   equity (a Business Disposal that keeps a stake at 'equity'), takes the associate's whole-period
+   P&L in every period gold_budget_entity_ownership holds it at 'equity', whatever the root's
+   partial_period_treatment. The actuals cut a mid-period exit by that treatment
+   (gold_ownership_exit_journal, line 105, the removed fraction); the budget does not yet.
+
    Read by gold_fully_consolidated_budget as its 'equity_method' layer (task T3); an exit whose
    method_before is 'equity' reverses the Cycle year's EQ_INVEST there, per layer (task T4).
    Nothing here reads or is read by the close.

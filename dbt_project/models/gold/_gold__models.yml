@@ -182,6 +182,9 @@ models:
       group's currency), EQ_INVEST its negation. A translated share of 0.01 or less posts nothing. No opening
       carrying amount and no dividends (konsolidat#441), like the actuals. A missing Average rate stops the
       build by name (budget_rate_guard, the pre_hook; budget_rate_gaps covers the associate's currency).
+      Known limit: a period held only in part (a mid-period exit, or a mid-period step to equity under a
+      Business Disposal that keeps a stake) is not pro-rated; the pick-up takes the whole period's P&L, whatever
+      the root's partial_period_treatment, where the actuals cut a mid-period exit by that treatment.
     columns:
       - name: consolidation_group
         tests:
