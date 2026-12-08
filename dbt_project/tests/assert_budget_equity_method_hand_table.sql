@@ -1,5 +1,6 @@
--- konsol#660 B2, task T1 (HMD: konsol#660 comment 7500860723; option (a) for Q1-Q5, built under the standing
--- rule on 8 Dec 2026, NOT the product owner's pick). gold_budget_equity_method posts, for every associate held at
+-- konsol#660 B2, task T1: the budget's equity pick-up for every associate, pinned line by line to hand values.
+-- HMD: konsol#660 comment 7500860723; option (a) for Q1-Q5, built under the standing rule on 8 Dec 2026, NOT the
+-- product owner's pick. gold_budget_equity_method posts, for every associate held at
 -- 'equity' with a complete chain in gold_budget_entity_ownership, per (group, scenario, cycle, layer, associate,
 -- period): EQ_INCOME = effective_ownership_pct x the net P&L of the associate's own budget rows in that layer x the
 -- CONSTANT Average rate of the Cycle's Rate Set, and EQ_INVEST its negation. This test pins each line to a hand

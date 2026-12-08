@@ -13,11 +13,11 @@ consolidation engine with every defect this one has already paid for.
 
 | | |
 |---|---|
-| assertions | **274** |
-| carrying their reasoning | 247 |
-| citing the issue that caused them | 248 |
+| assertions | **275** |
+| carrying their reasoning | 248 |
+| citing the issue that caused them | 249 |
 | severity `warn` (reports, does not stop a build) | 39 |
-| severity `error` (stops the build, and its children) | 235 |
+| severity `error` (stops the build, and its children) | 236 |
 
 **`warn` is not a weaker rule — it is a different kind.** An error says the
 number is wrong; a warning says it is unexplained. See konsol#247.
@@ -29,7 +29,7 @@ number is wrong; a warning says it is unexplained. See konsol#247.
 - [Ownership and the consolidated result](#ownership-and-the-consolidated-result) — 27
 - [Acquisitions and disposals](#acquisitions-and-disposals) — 19
 - [Intercompany](#intercompany) — 20
-- [Equity method](#equity-method) — 5
+- [Equity method](#equity-method) — 6
 - [Cash flow](#cash-flow) — 3
 - [Reporting hierarchies](#reporting-hierarchies) — 14
 - [Budget, forecast and variance](#budget-forecast-and-variance) — 61
@@ -250,9 +250,9 @@ decided 14 Nov 2026 under Deepak Pai's standing rule): the budget rollup to a re
 
 **konsol#348 S4 (W5): every currency the consolidated budget translates has a usable governed rate IN ITS CYCLE'S Rate Set, for its rate period.**
 
-A budget translates at the set its Budget Cycle declares (BUD-3; epm_staging.budget_cycles.rate_set), never at the actuals set and never at 1.0, so a rate approved only in the actuals set leaves the budget key missing here. One row per (scenario, cycle, rate set, from-currency, group reporting currency, rate year, rate period) with the reason: missing (no approved Closing and Average rate in that set), duplicate (more than one of a type in that set), invalid (zero, negative or not finite), implausible (more than 10x from the two currencies' reference magnitudes, when both are known). Built from the same macro as the model's pre_hook guard (budget_rate_gaps(), macros/ budget_rates.sql): the guard stops the budget build on the first 50 keys, this test lists all. The keys are the model's own: the approved Cycles' fact rows, the entity's currency, the groups the entity line-consolidates into at that period (ownership resolved on the budget's spine), the group's reporting currency, same-currency rows excluded, the period mapped through rate_period_map(). The actuals' twin is assert_every_translated_currency_has_a_governed_rate; neither reads the other's keys, so a missing budget rate never stops the actuals build, and a missing actuals rate never stops the budget. The rate rows are read through budget_rate_set_predicate, the budget's rate_set_predicate: the Cycles' sets, counted per set.
+A budget translates at the set its Budget Cycle declares (BUD-3; epm_staging.budget_cycles.rate_set), never at the actuals set and never at 1.0, so a rate approved only in the actuals set leaves the budget key missing here. One row per (scenario, cycle, rate set, from-currency, group reporting currency, rate year, rate period) with the reason: missing (no approved Closing and Average rate in that set), duplicate (more than one of a type in that set), invalid (zero, negative or not finite), implausible (more than 10x from the two currencies' reference magnitudes, when both are known). Built from the same macro as the model's pre_hook guard (budget_rate_gaps(), macros/ budget_rates.sql): the guard stops the budget build on the first 50 keys, this test lists all. The keys are the model's own: the approved Cycles' fact rows, the entity's currency, the groups the entity line-consolidates into at that period (ownership resolved on the budget's spine), the group's reporting currency, same-currency rows excluded, the period mapped through rate_period_map(). The actuals' twin is assert_every_translated_currency_has_a_governed_rate; neither reads the other's keys, so a missing budget rate never stops the actuals build, and a missing actuals rate never stops the budget. The rate rows are read through budget_rate_set_predicate, the budget's rate_set_predicate: the Cycles' sets, counted per set. konsol#660 B2, task T2 (standing rule, 8 Dec 2026, not the product owner's pick): an associate's currency is keyed too, at the Average rate only (gold_budget_equity_method translates its budgeted result at the Cycle set's Average rate): no Average rate is 'missing', and no Closing rate is needed. Fixtures: .equity_associate.must_flag (flags the one period with no Average rate) and .equity_guard_refuses.must_flag (gold_budget_equity_method's pre_hook refuses by name).
 
-<sub>`error` · `tests/assert_budget_translated_currency_has_a_governed_rate.sql` · konsol#348</sub>
+<sub>`error` · `tests/assert_budget_translated_currency_has_a_governed_rate.sql` · konsol#348 konsol#660</sub>
 
 ### `budget_translation_rate_resolved`
 
@@ -999,6 +999,14 @@ Per unrealized_profit row of gold_ic_eliminations, the amount must equal ending_
 ---
 
 ## Equity method
+
+### `budget_equity_method_hand_table`
+
+**konsol#660 B2, task T1: the budget's equity pick-up for every associate, pinned line by line to hand values.**
+
+HMD: konsol#660 comment 7500860723; option (a) for Q1-Q5, built under the standing rule on 8 Dec 2026, NOT the product owner's pick. gold_budget_equity_method posts, for every associate held at 'equity' with a complete chain in gold_budget_entity_ownership, per (group, scenario, cycle, layer, associate, period): EQ_INCOME = effective_ownership_pct x the net P&L of the associate's own budget rows in that layer x the CONSTANT Average rate of the Cycle's Rate Set, and EQ_INVEST its negation. This test pins each line to a hand value, by (group, entity, year, period, account, scenario, cycle, layer, amount). Severity ERROR: a wrong pick-up is a wrong consolidated budget. Fixture: test_fixtures/assert_budget_equity_method_hand_table.held_from_start.sql (must pass), case C: ZZAS (EUR) is held 40% at 'equity' in ZZRG (USD) from P1. Each of P1-P3: base ZZ4000 -100 | ZZ5000 +40 | ZZ1000 +60 (balance sheet, not read); board ZZ4000 -10. Cycle ZZ-CY-E1, Rate Set ZZBUD: Average 1.10, Closing 1.12 (the actuals set ZZACT: 1.00, never read). base:  -60 x 0.40 x 1.10 = EQ_INCOME -26.40 | EQ_INVEST +26.40 per period. board: -10 x 0.40 x 1.10 = EQ_INCOME  -4.40 | EQ_INVEST  +4.40 per period. Method: a two-sided multiset diff. Expected rows tag +1, the model's tag -1; a key whose tags do not cancel is a missing or an extra line, and a key on both sides whose amounts differ by more than materiality_floor() is a wrong amount. No EXCEPT (konsolidat#361). Only groups present in the expected table are judged, and the expected rows apply only where the fixture's associate ZZAS exists, so other fixtures are unaffected.
+
+<sub>`error` · `tests/assert_budget_equity_method_hand_table.sql` · konsol#660 konsolidat#361</sub>
 
 ### `equity_associate_has_average_rate`
 

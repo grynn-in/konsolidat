@@ -95,6 +95,87 @@
 {% endmacro %}
 
 {#
+    konsol#660 B2 (HMD konsol#660 comment 7500860723, Q1 a, Q4 a; standing rule, 8 Dec 2026,
+    not the product owner's pick): an associate's budgeted result, the input of
+    gold_budget_equity_method and of budget_rate_gaps' associate keys (one definition,
+    so the guard requires exactly the keys the model translates). A subquery, one row per
+    (group, scenario, cycle, layer, rate set, associate, period) where the associate's own
+    budget rows in that layer have a non-zero net P&L:
+
+      consolidation_group           every group gold_budget_entity_ownership reads the entity in
+                                    at 'equity' with a complete chain (an associate held through
+                                    a sub-group has a row for each ancestor)
+      scenario_id, cycle, layer, rate_set, data_area_id, fiscal_year, fiscal_period
+      ownership_pct                 effective_ownership_pct
+      from_currency                 the associate's currency (silver_entity_currencies; an entity
+                                    with none has no row, as for a subsidiary, and
+                                    assert_every_tb_entity_has_a_currency names it)
+      to_currency                   the group's reporting currency (root row, data_area_id = ''); ''
+                                    when the root row is missing (join_use_nulls=0), which the
+                                    guard reports as a missing rate into ''
+      rate_year, rate_period        the period whose rates translate it (rate_period_map())
+      net_income                    sum(period_amount) over P&L accounts (silver_main_accounts
+                                    is_pnl = 1), debit minus credit, so a profit is negative
+
+    `fact_cte` is the caller's budget_consolidation_inputs() fact CTE: the approved Cycles'
+    rows only. A zero result needs no rate and is left out here, as in the actuals.
+#}
+{% macro budget_equity_pnl(fact_cte='budget_fact') %}
+(
+    select
+        eo.consolidation_group as consolidation_group,
+        f.scenario_id as scenario_id,
+        f.cycle as cycle,
+        f.layer as layer,
+        f.rate_set as rate_set,
+        f.data_area_id as data_area_id,
+        f.fiscal_year as fiscal_year,
+        f.fiscal_period as fiscal_period,
+        eo.effective_ownership_pct as ownership_pct,
+        ec.accounting_currency as from_currency,
+        grp.reporting_currency as to_currency,
+        if(rpm.mapped = 1, rpm.rate_year, f.fiscal_year) as rate_year,
+        if(rpm.mapped = 1, rpm.rate_period, f.fiscal_period) as rate_period,
+        sum(f.period_amount) as net_income
+    from {{ fact_cte }} as f
+    inner join (
+        select main_account_id
+        from {{ ref('silver_main_accounts') }}
+        where is_pnl = 1
+    ) as ma
+        on ma.main_account_id = f.main_account
+    inner join (
+        select consolidation_group, data_area_id, fiscal_year, fiscal_period, effective_ownership_pct
+        from {{ ref('gold_budget_entity_ownership') }}
+        where consolidation_method = 'equity'
+          and has_complete_chain = 1
+    ) as eo
+        on eo.data_area_id = f.data_area_id
+        and eo.fiscal_year = f.fiscal_year
+        and eo.fiscal_period = f.fiscal_period
+    inner join (
+        select data_area_id, accounting_currency
+        from {{ ref('silver_entity_currencies') }}
+        where accounting_currency != ''
+    ) as ec
+        on ec.data_area_id = f.data_area_id
+    left join (
+        select consolidation_group, any(reporting_currency) as reporting_currency
+        from {{ source('epm_gold', 'consolidation_groups') }}
+        where data_area_id = ''
+        group by consolidation_group
+    ) as grp
+        on grp.consolidation_group = eo.consolidation_group
+    left join {{ rate_period_map() }} as rpm
+        on rpm.fiscal_year = f.fiscal_year
+        and rpm.fiscal_period = f.fiscal_period
+    group by consolidation_group, scenario_id, cycle, layer, rate_set, data_area_id, fiscal_year, fiscal_period,
+             ownership_pct, from_currency, to_currency, rate_year, rate_period
+    having net_income != 0
+)
+{% endmacro %}
+
+{#
     The (scenario, cycle, rate set, from-currency, group reporting currency,
     rate year, rate period) keys the consolidated budget translates whose rates
     in the CYCLE'S set are not usable, with the reason:
@@ -105,7 +186,7 @@
       implausible  more than 10x from the two currencies' reference magnitudes
                    (ISO Currency usd_log10, when both are known).
 
-    The keys are the model's own: the budget fact of the approved Cycles, the
+    The keys are the models' own: the budget fact of the approved Cycles, the
     entity's currency (silver_entity_currencies), the groups the entity
     line-consolidates into at that period (gold_budget_entity_ownership, the
     ownership the model consolidates on; konsolidat#369), the group's reporting
@@ -115,12 +196,23 @@
     (budget_rate_set_predicate) and are counted per set. NOT IN / IN rather
     than a LEFT JOIN null test (join_use_nulls=0). Unscoped: the budget model
     takes no orchestrator scope.
+
+    konsol#660 B2, task T2 (HMD konsol#660 comment 7500860723, F7; standing
+    rule, 8 Dec 2026, not the product owner's pick): an ASSOCIATE's keys too.
+    gold_budget_equity_method translates an associate's budgeted result at the
+    Average rate of the Cycle's set, so its keys are budget_equity_pnl()'s rows
+    (the model's own input, one definition) and need the Average rate only
+    (need_closing = 0): 'missing' is no Average rate, 'duplicate' more than one,
+    'invalid' and 'implausible' read the Average rows. A key that a
+    line-consolidated entity also translates needs both (need_closing = 1).
+    Until B2 the associate was left out (consolidation_method not in
+    ('equity', 'none')) and nothing translated it.
 #}
 {% macro budget_rate_gaps() %}
     {%- set with_refs = fx_reference_column_present() %}
     with {{ budget_consolidation_inputs(p='gap_', with_periods=false) }},
 
-    translated as (
+    line_keys as (
         select distinct
             f.scenario_id as scenario_id,
             f.cycle as cycle,
@@ -152,6 +244,35 @@
         where eo.consolidation_method not in ('equity', 'none')
           and eo.has_complete_chain = 1
           and ec.accounting_currency != grp.reporting_currency
+    ),
+
+    {# konsol#660 B2 T2: one row per key; need_closing = 1 when a line-consolidated
+       entity translates it (Closing and Average), 0 when only an associate does
+       (Average). Not named needs_closing: an alias equal to the column its
+       aggregate reads raises CYCLIC_ALIASES. #}
+    translated as (
+        select scenario_id, cycle, rate_set, from_currency, to_currency, fy, fp,
+               max(needs_closing) as need_closing
+        from (
+            select scenario_id, cycle, rate_set, from_currency, to_currency, fy, fp,
+                   toUInt8(1) as needs_closing
+            from line_keys
+
+            union all
+
+            select
+                ep.scenario_id as scenario_id,
+                ep.cycle as cycle,
+                ep.rate_set as rate_set,
+                ep.from_currency as from_currency,
+                ep.to_currency as to_currency,
+                ep.rate_year as fy,
+                ep.rate_period as fp,
+                toUInt8(0) as needs_closing
+            from {{ budget_equity_pnl('gap_budget_fact') }} as ep
+            where ep.from_currency != ep.to_currency
+        )
+        group by scenario_id, cycle, rate_set, from_currency, to_currency, fy, fp
     ),
 
     {% if with_refs %}
@@ -193,7 +314,9 @@
             countIf(r_type = 'Closing') as n_closing,
             countIf(r_type = 'Average') as n_average,
             countIf(r_invalid) as n_invalid,
-            countIf(r_implausible) as n_implausible
+            countIf(r_implausible) as n_implausible,
+            countIf(r_type = 'Average' and r_invalid) as n_invalid_average,
+            countIf(r_type = 'Average' and r_implausible) as n_implausible_average
         from gov_rows
         group by r_set, r_from, r_to, r_fy, r_fp
     )
@@ -207,14 +330,22 @@
         fy,
         fp,
         multiIf(
-            (rate_set, from_currency, to_currency, fy, fp) not in (
+            need_closing = 1 and (rate_set, from_currency, to_currency, fy, fp) not in (
                 select g_set, g_from, g_to, g_fy, g_fp from governed where n_closing > 0 and n_average > 0), 'missing',
-            (rate_set, from_currency, to_currency, fy, fp) in (
+            need_closing = 0 and (rate_set, from_currency, to_currency, fy, fp) not in (
+                select g_set, g_from, g_to, g_fy, g_fp from governed where n_average > 0), 'missing',
+            need_closing = 1 and (rate_set, from_currency, to_currency, fy, fp) in (
                 select g_set, g_from, g_to, g_fy, g_fp from governed where n_closing > 1 or n_average > 1), 'duplicate',
-            (rate_set, from_currency, to_currency, fy, fp) in (
+            need_closing = 0 and (rate_set, from_currency, to_currency, fy, fp) in (
+                select g_set, g_from, g_to, g_fy, g_fp from governed where n_average > 1), 'duplicate',
+            need_closing = 1 and (rate_set, from_currency, to_currency, fy, fp) in (
                 select g_set, g_from, g_to, g_fy, g_fp from governed where n_invalid > 0), 'invalid',
-            (rate_set, from_currency, to_currency, fy, fp) in (
+            need_closing = 0 and (rate_set, from_currency, to_currency, fy, fp) in (
+                select g_set, g_from, g_to, g_fy, g_fp from governed where n_invalid_average > 0), 'invalid',
+            need_closing = 1 and (rate_set, from_currency, to_currency, fy, fp) in (
                 select g_set, g_from, g_to, g_fy, g_fp from governed where n_implausible > 0), 'implausible',
+            need_closing = 0 and (rate_set, from_currency, to_currency, fy, fp) in (
+                select g_set, g_from, g_to, g_fy, g_fp from governed where n_implausible_average > 0), 'implausible',
             ''
         ) as problem
     from translated
