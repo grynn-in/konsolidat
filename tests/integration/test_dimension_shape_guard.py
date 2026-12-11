@@ -1,10 +1,10 @@
 """konsol#287 review: no silent reshape of a site's dimension columns.
 
-dbt_project.yml ships `dimensions: []`, and konsol writes a site's declaration
-over it on migrate. A build that runs before that migrate (a stack that pulled
-the new file and was not migrated, or a hand-run `dbt build` on a fresh copy)
-would rebuild every dimensional model at the empty default and drop the site's
-dim_* columns without a word. The on-run-start guard
+dbt_project.yml ships `dimensions: []`, and konsol passes a site's declaration
+as --vars on every build it runs (konsol#167). A hand-run `dbt build` without
+those vars (a shell in the container, a fresh copy) would rebuild every
+dimensional model at the empty default and drop the site's dim_* columns
+without a word. The on-run-start guard
 `assert_dimensions_match_built()` refuses a `run` or `build` whose
 `var('dimensions')` differs from the dim_* columns gold_trial_balance already
 has, unless the table does not exist yet or `--full-refresh` asks for the
@@ -94,9 +94,8 @@ def test_a_different_declaration_is_refused_naming_both_lists_and_the_fix(ch, pr
     out = _dbt(project, "build", _dims())
     assert REFUSED in out, out[-3000:]
     assert "dim_zz_a, dim_zz_b" in out and "(none)" in out, out[-3000:]
-    assert "konsol migrate" in out and "--full-refresh" in out, out[-3000:]
-    assert "full-refresh Build Approval is pending: approve it (or wait for it) instead of migrating" \
-        in out, out[-3000:]
+    assert "--vars" in out and "print_site_dbt_vars" in out and "--full-refresh" in out, out[-3000:]
+    assert "full-refresh Build Approval is pending: approve it (or wait for it) instead" in out, out[-3000:]
     # the run stopped at the hook: the table keeps its columns
     cols = ch(f"select arrayStringConcat(groupArray(name), ',') from system.columns "
               f"where database = '{PREFIX}_gold' and table = 'gold_trial_balance'")

@@ -73,7 +73,18 @@ vars:
   # D365 staging compile to empty relations of their normal shape.
   erp_sources: []
 
-  # --- BEGIN konsol-managed vars (regenerated; do not edit by hand) ---
+  # ── Site declaration: product defaults ─────────────────────────────────────
+  # konsol#167 (option A, decided by Deepak Pai, 27 Nov 2026): the site's
+  # Published Dimensions, trial-balance Measures and Fiscal Periods are build
+  # INPUT, never an edit of this file. konsol passes them as one --vars payload
+  # on every dbt run it makes (konsol/build_command.py, from
+  # konsol.dbt_config.site_dbt_vars); deploy.sh step 5 and docker/demo/demo.sh
+  # fetch the same payload with
+  #   bench --site <site> execute konsol.dbt_config.print_site_dbt_vars
+  # What follows is the default a run WITHOUT --vars gets: no dimension
+  # (konsol#287: konsolidat ships none), the four shipped measures and the
+  # standard calendar. assert_dimensions_match_built (on-run-start, above)
+  # refuses such a run where it would reshape a built gold_trial_balance.
   dimensions: []
   base_measures:
   - name: period_credit
@@ -92,15 +103,11 @@ vars:
     expression: count(*)
     label: Transaction Count
     cube_type: sum
-  fiscal_extra_periods:
-  - period: 0
-    label: OPN
-    quarter: OPN
-    half: OPN
-  - period: 13
-    label: CLS
-    quarter: CLS
-    half: CLS
+  # No extra period is shipped (konsol#287's principle: nothing undeclared):
+  # a site that closes in period 13 or opens in period 0 declares it as a
+  # Fiscal Period, and konsol passes fiscal_extra_periods on every build, []
+  # when none is declared.
+  fiscal_extra_periods: []
   fiscal_quarter_mapping:
     1: Q1
     2: Q1
@@ -127,7 +134,6 @@ vars:
     10: H2
     11: H2
     12: H2
-  # --- END konsol-managed vars ---
 
 models:
   open_epm:
@@ -159,7 +165,12 @@ models:
       +materialized: table
       +tags: ['gold']
 
-      # --- BEGIN konsol-managed model domains (regenerated; do not edit by hand) ---
+      # Build Governance domains: one domain: tag per gold model, which
+      # konsol's governed build selects as tag:domain:<scope>. Hand-maintained
+      # here (konsol#167: konsol no longer regenerates this block); konsol's
+      # Build Model fixture mirrors it and test_build_model_covers_committed_
+      # domains refuses drift; scripts/check_gold_domains.py checks that every
+      # gold model on disk carries exactly one known domain.
       # --- Domain: actuals ---
       gold_balance_sheet:
         +tags: ['gold', 'domain:actuals']
@@ -304,7 +315,6 @@ models:
         +tags: ['gold', 'domain:staging']
       gold_unmapped_dimension_values:
         +tags: ['gold', 'domain:staging']
-      # --- END konsol-managed model domains ---
 
 # Singular tests tagged with their domain. The allocation tests read the
 # isolated allocation scope (konsol#269); builds that exclude that scope
